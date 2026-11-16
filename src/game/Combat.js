@@ -21,7 +21,9 @@
 //   back for the next match.
 
 import * as THREE from 'three';
-import { WEAPONS, PICKAXE, RARITY_DAMAGE, PLAYER, lerp } from '../core/config.js';
+import { WEAPONS, PICKAXE, PLAYER } from '../core/config.js';
+
+import { getWeaponStats, weaponFalloff } from './weaponStats.js';
 
 const _dir = new THREE.Vector3();
 const _pt = new THREE.Vector3();
@@ -155,8 +157,7 @@ export class Combat {
    * player, eye for bots); tracers start at the shooter's muzzle when known.
    */
   fireWeapon(shooter, weaponItem, origin, dir, spread = 0) {
-    const w = WEAPONS[weaponItem && weaponItem.id] || WEAPONS.pistol;
-    const rarityMul = RARITY_DAMAGE[weaponItem && weaponItem.rarity] || 1;
+    const w = getWeaponStats(weaponItem?.id, weaponItem?.rarity) || WEAPONS.pistol;
     const scale = shooter && shooter.damageScale != null ? shooter.damageScale : 1;
     const results = this._hits;
     results.length = 0;
@@ -184,9 +185,8 @@ export class Combat {
       const dist = res.t;
       _pt.set(origin.x + _dir.x * dist, origin.y + _dir.y * dist, origin.z + _dir.z * dist);
 
-      let fall = 1;
-      if (dist > w.falloffStart) fall = dist >= w.falloffEnd ? w.minFalloff : lerp(1, w.minFalloff, (dist - w.falloffStart) / Math.max(1, w.falloffEnd - w.falloffStart));
-      let dmg = w.damage * rarityMul * fall * scale;
+      const fall = weaponFalloff(w, dist);
+      let dmg = w.damage * fall * scale;
 
       const record = { hitActor: null, point: _pt.clone(), headshot: false };
       if (res.actor) {
@@ -283,7 +283,7 @@ export class Combat {
     }
     const mat = c.mat === 'brick' || c.mat === 'metal' ? c.mat : 'wood';
     c.hp -= PICKAXE.harvest;
-    const count = mat === 'wood' ? 10 : mat === 'brick' ? 8 : 7;
+    const count = mat === 'wood' ? 50 : mat === 'brick' ? 40 : 35;
     out.harvested = { mat, count };
     out.collider = c;
     out.point = point.clone();

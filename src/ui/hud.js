@@ -2,6 +2,7 @@
 // All setters are safe to call every frame: each one compares against the
 // last value it rendered and only touches the DOM when something changed.
 
+import { keyLabel } from './settings.js';
 import './hud.css';
 import { icon, hasIcon } from './icons.js';
 
@@ -200,6 +201,9 @@ export function buildHud(root) {
   hud.innerHTML = hudHTML();
   root.appendChild(hud);
 
+  const bindingKeys = { Q:'KeyQ', C:'KeyC', V:'KeyV', X:'KeyX', M:'KeyM', B:'KeyB', G:'KeyG', F:'KeyF', '1':'Digit1', '2':'Digit2', '3':'Digit3', '4':'Digit4', '5':'Digit5' };
+  const keycaps = [...hud.querySelectorAll('kbd.br-key, .br-slot-key')].map(el=>({el,code:bindingKeys[el.textContent.trim()]})).filter(k=>k.code);
+  function setBindings(bindings) { for (const {el,code} of keycaps) el.textContent=keyLabel(bindings?.[code] || code); }
   const r = {};
   hud.querySelectorAll('[data-ref]').forEach((el) => {
     r[el.dataset.ref] = el;
@@ -445,11 +449,13 @@ export function buildHud(root) {
   // ---- storm -----------------------------------------------------------------------
   const st = { phase: null, secs: null, state: null, outside: null };
   function setStorm(storm) {
+    r.storm.style.display = storm ? '' : 'none';
+    if (!storm) { hud.classList.remove('is-outside'); st.outside = false; return; }
     const s = storm || {};
-    const state = STORM_LABELS[s.state] ? s.state : 'waiting';
+    const state = s.state === 'clear' ? 'clear' : STORM_LABELS[s.state] ? s.state : 'waiting';
     if (state !== st.state) {
       r.storm.dataset.state = state;
-      r.stormLabel.textContent = STORM_LABELS[state];
+      r.stormLabel.textContent = s.state === 'clear' ? 'STORM FORMS IN' : STORM_LABELS[state];
       st.state = state;
     }
     const secs = Math.max(0, Math.ceil(Number.isFinite(s.secondsLeft) ? s.secondsLeft : 0));
@@ -753,6 +759,7 @@ export function buildHud(root) {
     setWeapon,
     setBuildMode,
     setStorm,
+    setBindings,
     setCounts,
     setCompass,
     setCrosshair,

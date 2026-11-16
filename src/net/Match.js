@@ -211,6 +211,7 @@ export class NetMatch {
     const p = game.player;
     this.room.send(this.hostId, {
       t: 'in',
+      autoPickupAmmo: game.settings.autoPickupAmmo !== false,
       ...sampleInput(game.input),
       x: p.pos.x,
       y: p.pos.y,

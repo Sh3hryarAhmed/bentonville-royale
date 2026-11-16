@@ -6,16 +6,20 @@ An original third-person building battle royale set on a map of Bentonville, Ark
 
 ## Overview and Features
 
-Play a solo match against 31 bots or host a friend lobby with up to eight human players, with bots filling the remaining slots in a 32-actor match. Drop into the map, collect weapons and supplies, harvest materials, build cover, and survive a shrinking storm.
+Play a 100-combatant battle royale: solo against 99 bots or a friend lobby with up to eight humans and bots filling the remaining slots. Select a starting POI on the title screen, or choose **FREE BUILD** for a solo sandbox with unlimited materials, no opponents, no storm, and no damage (the existing 900-piece structure cap still applies). Drop into the map, collect weapons and supplies, harvest materials, build cover, and survive a shrinking storm.
 
 Implemented systems include:
 
 - Third-person movement, freefall, gliding, combat, reloads, health, shields, and consumables.
-- Five weapon types, inventory/hotbar, floor loot, chests, and ammo boxes.
-- Walls, floors, ramps, and cones using wood, brick, or metal; damage and structural collapse.
-- Scripted bots, difficulty settings, storm phases, victory/defeat screens, minimap, and full map.
-- Cartoon rendering, quality settings, synthesized audio with recorded sample fallbacks, and saved player preferences.
+- Eight classic weapon archetypes with Chapter 1 Season 5 numeric stat references, inventory/hotbar, 240 chests, 160 ammo boxes, 500 floor-loot spots, and nearby automatic ammo pickup. Weapon floor spots can also spawn matching ammo.
+- Walls, floors, ramps, and cones using wood, brick, or metal; damage and structural collapse. Harvesting yields five times the previous material amounts (wood 50, brick 40, metal 35 per successful hit, subject to the 999 cap).
+- Scripted bots whose defensive construction grows from single cover on Easy to wall/ramp combinations on Normal and boxes/ramps/roofs on Hard. Battle royale begins with 120 storm-free seconds, then progressively shrinking circles with increasing damage, victory/defeat screens, minimap, and full map. Closing speed adapts to map size so sprinting can outrun its fastest edge.
+- Enterable ground-floor building shells with visible doorways, floors, walkable roofs, and chest distribution across POIs and the wider map. Interiors are simplified gameplay spaces.
+- Six requested landmarks: Bentonville West/Centerton, Bentonville High School, Bentonville Square, Walmart Home Office, Crystal Bridges, and Memorial Park. Public exterior references inform original procedural details such as school wings/fields and copper-toned museum pavilions.
+- Cartoon rendering, quality settings, synthesized audio with recorded sample fallbacks, and saved player preferences including keyboard remapping, FOV, resolution scale, music volume, auto ammo pickup, toggle sprint, and FPS display.
 - Friend lobbies using PeerJS/WebRTC; optional Google Photorealistic 3D Tiles as a visual layer.
+
+The western extension is sparse, and the supplemental schools, museum pavilion arrangement, athletic fields, and connecting route are approximate original geometry rather than surveyed replicas. Existing OSM data supplies most Bentonville context. Live map requests failed during expansion; see `public/data/poi-expansion.json` for provenance and limits.
 
 There are no accounts, database, paid features, or model-provider integrations. Bots are scripted game logic. Additional terrain, canopy, and ground-imagery files exist but are not loaded by the current game.
 
@@ -54,7 +58,7 @@ Place a personal track at `local-music/menu.mp3`. The dev/preview middleware ser
 
 ## User Flow and Controls
 
-1. Select **PLAY** for solo, or **WITH FRIENDS** to host/join using a room code and display name.
+1. Choose a **Starting POI**, then select **PLAY** for battle royale or **FREE BUILD** for the solo sandbox. **WITH FRIENDS** hosts/joins a battle royale using a room code and display name.
 2. The host shares the code and starts the friend match when players have joined.
 3. Drop/glide, loot, fight, build, and remain inside the storm circle.
 4. Use the result screen to play again or return to the menu. In friend matches, the host starts the next round.
@@ -75,7 +79,7 @@ Place a personal track at `local-music/menu.mp3`. The dev/preview middleware ser
 | B | Emote |
 | M / Escape | Full map / pause |
 
-Click into gameplay to capture the pointer. Settings include sensitivity, invert Y, volume, graphics quality, bot difficulty, and optional Google view. Touch gameplay is not implemented.
+Click into gameplay to capture the pointer. The table shows default bindings; in Settings select a keyboard action and press its new key. Conflicts swap assignments, Escape cancels capture, and Restore Defaults resets preferences. Escape remains the pause key; mouse buttons are fixed. Settings include starting POI, sensitivity, invert Y, master/music volume, FOV, resolution scale, graphics quality, bot difficulty, auto ammo pickup, toggle sprint, FPS display, and optional Google view. Preferences and keyboard mappings persist locally. Touch gameplay is not implemented.
 
 ## Commands and Verification
 
@@ -87,8 +91,10 @@ Click into gameplay to capture the pointer. Settings include sensitivity, invert
 | `npm run preview` | Serve the production build locally |
 | `npm run fetch-map` | Regenerate map JSON and credits; optional maintenance with external downloads |
 | `npm audit` | Inspect root dependency advisories |
+| `npm test` | Run Node unit/integration tests |
+| `npm run test:coverage` | Measure Node test coverage |
 
-There are no configured root lint, format, TypeScript, unit-test, integration-test, or coverage commands. The project has not established 80% test coverage. Do not treat a successful build as gameplay verification.
+Node tests cover storm lifecycle/pacing, roster rules, settings/input, actual player/combat behavior, bot building, loot distribution/reachability, enterable shell collision, POI data/meshes, and weapon math. There are no root lint, format, or TypeScript commands. The 56-test Node suite measures 84.70% line, 80.91% branch, and 80.84% function coverage across imported/tested modules. Browser-only Game/UI/rendering code is outside that report; whole-repository coverage is not established. A build alone does not verify gameplay.
 
 The existing Playwright WebGL smoke harness has separate dependencies and a Chromium installation. Follow [tools/qa/README.md](tools/qa/README.md) for setup, then start the app and run:
 
@@ -97,6 +103,16 @@ node tools/qa/smoke.mjs --url http://localhost:5173
 ```
 
 Inspect the final JSON and screenshots. The harness can return success while reporting console errors, failed requests, or a blank canvas. It does not verify audible output or full pointer-lock behavior. `npm test` in the QA package is a failing placeholder, not the smoke-test entry point.
+
+Repeatable browser integration scripts (run against a started dev or preview server):
+
+```bash
+node tools/qa/smoke.mjs --url http://localhost:5173 --timeout 120000 --script tools/qa/expansion.mjs
+node tools/qa/smoke.mjs --url http://localhost:5173 --timeout 120000 --script tools/qa/expansion-details.mjs
+node tools/qa/smoke.mjs --url http://localhost:5173 --timeout 120000 --script tools/qa/expansion-longrun.mjs
+```
+
+These assert creative/battle transitions, 100 participants, settings persistence/rebinding, six POI spawns, doorway traversal, storm activation, hard-bot simulation, and an in-memory host/guest snapshot roundtrip. They use the existing QA debug interface for deterministic setup and do not certify real multi-browser WebRTC connectivity. See `agents/reports/game-expansion-plan.md` for the implementation checklist and validation notes.
 
 For future gameplay changes, add targeted unit/integration coverage and critical-flow browser checks. Multiplayer verification should include separate host/guest browsers, disconnects, malformed messages, and network failure.
 
@@ -127,7 +143,7 @@ bentonville-royale/
 
 ## Architecture and Data Flow
 
-Vite serves one browser application at `/`; there is no application API backend. `src/main.js` connects menus, settings, game loading, and friend matches. `Game.load()` reads the OSM JSON and asset manifests, builds the world, and initializes simulation/rendering.
+Vite serves one browser application at `/`; there is no application API backend. `src/main.js` connects menus, settings, game loading, and friend matches. `Game.load()` reads the OSM JSON, `poi-expansion.json`, and asset manifests, merges the supplemental POI data through `src/world/pois.js`, builds collision and meshes, and adds the procedural POI exterior accents.
 
 ```text
 Static map + asset files -> Game/World -> Three.js canvas + DOM HUD
@@ -143,7 +159,7 @@ Settings are stored under `bentonville-royale.settings.v1`, and the player name 
 
 ## Map and Asset Maintenance
 
-The game currently consumes `public/data/bentonville-osm.json`. World units are meters: x east, z south, y up; heading zero faces north.
+The game consumes `public/data/bentonville-osm.json` plus `public/data/poi-expansion.json` (six POI profiles and approximate supplemental geometry). The region extends roughly eight kilometers west to Bentonville West; starting-POI selection avoids walking that distance for a free-build session. Full-map geography also increases initial storm travel time; initial closing duration adapts instead of keeping the old small-arena timing. World units are meters: x east, z south, y up; heading zero faces north.
 
 The optional scripts regenerate source data:
 
@@ -198,7 +214,7 @@ Known dependency finding from the 2026-11-16 audit: direct development dependenc
 - **Poor rendering performance:** select Low quality and disable optional tiles. Rendering requires WebGL2; performance depends on device/GPU.
 - **Map regeneration fails:** inspect cached download state and script errors; do not bypass upstream request caps or assume partial outputs are complete.
 
-Main gaps are automated test coverage, trusted multiplayer security, touch input, supplemental terrain/imagery integration, and verified production hosting/accessibility. These are limitations, not promises of scheduled work. `agents/SUMMARY.md` is a historical handoff and predates the networking code; use current source for capability claims.
+Main gaps are whole-project automated coverage, trusted multiplayer security/100-human infrastructure, surveyed supplemental POI detail, touch input, supplemental terrain/imagery integration, and verified production hosting/accessibility. Numeric Season 5 weapon damage/rate/magazine/reload/headshot values are reconstructed with source references in `src/game/weaponStats.js`; spread/recoil, non-SMG falloff, hitscan sniper behavior, and whole-magazine shotgun reload remain this game’s approximations. Original CC0 gun models/audio are retained, with model aliases for the added archetypes; no Epic game assets are copied. These are limitations, not promises of scheduled work. `agents/SUMMARY.md` is a historical handoff and predates the networking code; use current source for capability claims.
 
 ## Contributing and Template Provenance
 

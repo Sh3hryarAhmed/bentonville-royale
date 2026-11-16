@@ -1,8 +1,11 @@
 // BENTONVILLE ROYALE — keyboard / mouse / pointer-lock state.
 
+import { DEFAULT_BINDINGS, sanitizeBindings } from '../ui/settings.js';
+
 export class Input {
   constructor(canvas) {
     this.canvas = canvas;
+    this.setBindings(DEFAULT_BINDINGS);
     this.keys = new Set();
     this.pressed = new Set(); // key codes that went down since the last endFrame()
     this.buttons = [false, false, false];
@@ -16,11 +19,14 @@ export class Input {
     this._down = (e) => {
       if (e.repeat) return;
       if (!this.enabled) return;
-      this.keys.add(e.code);
-      this.pressed.add(e.code);
+      if (e.altKey || e.metaKey) return;
+      const code = this._canonical(e.code);
+      if (!code) return;
+      this.keys.add(code);
+      this.pressed.add(code);
       if (this.locked && (e.code === 'Space' || e.code === 'Tab' || e.code.startsWith('Arrow'))) e.preventDefault();
     };
-    this._up = (e) => this.keys.delete(e.code);
+    this._up = (e) => this.keys.delete(this._canonical(e.code));
     this._mdown = (e) => {
       if (!this.locked || !this.enabled) return;
       if (e.button < 3) {
@@ -57,6 +63,16 @@ export class Input {
     canvas.addEventListener('contextmenu', this._ctx);
   }
 
+  setBindings(raw) {
+    this.bindings = sanitizeBindings(raw);
+    this._physicalKeys = new Map(Object.entries(this.bindings).map(([canonical, physical]) => [physical, canonical]));
+    if (this.keys) this.releaseAll();
+  }
+
+  _canonical(code) {
+    return this._physicalKeys.get(code) || (Object.hasOwn(DEFAULT_BINDINGS, code) ? null : code);
+  }
+
   get locked() {
     return document.pointerLockElement === this.canvas;
   }
@@ -85,6 +101,7 @@ export class Input {
 
   releaseAll() {
     this.keys.clear();
+    this.pressed.clear();
     this.buttons[0] = this.buttons[1] = this.buttons[2] = false;
   }
 

@@ -538,3 +538,53 @@
   color: #ff5d4a;
   opacity: 1;
 }
+
+/* Expanded preferences keep the existing ink/gold language, with a scrollable
+ * card so every setting and keyboard action stays reachable on shorter screens. */
+.mn-settings .mn-card {
+  max-height: calc(100dvh - 32px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-color: var(--br-sun) var(--br-ink);
+  min-height: 0;
+}
+.mn-settings h3 {
+  margin: calc(var(--u) * 12) 0 0;
+  color: var(--br-sun);
+  font-family: var(--br-display);
+  font-weight: 400;
+  font-size: calc(var(--u) * 21);
+}
+.mn-bindings { display: grid; grid-template-columns: 1fr 1fr; gap: 8px 20px; }
+.mn-binding { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.mn-bind {
+  min-width: 72px;
+  min-height: 36px;
+  padding: 6px 10px;
+  border: 2px solid var(--br-ink);
+  border-radius: 6px;
+  background: var(--br-cream);
+  color: var(--br-ink);
+  font: inherit;
+  cursor: pointer;
+}
+.mn-bind:hover, .mn-bind.is-listening { background: var(--br-sun); }
+.mn-settings button:focus-visible, .mn-settings input:focus-visible {
+  outline: 3px solid var(--br-sun);
+  outline-offset: 3px;
+}
+.mn-bind-status { margin: 0; min-height: 1.4em; color: var(--br-sun-hi); font-size: 13px; }
+.mn-settings .mn-hint { white-space: normal; line-height: 1.4; }
+@media (max-width: 640px) {
+  .mn-bindings { grid-template-columns: 1fr; }
+  .mn-settings .mn-row { flex-wrap: wrap; }
+  .mn-settings .mn-seg { flex-wrap: wrap; }
+}
+@media (max-height: 620px) {
+  .mn-title { gap: 12px; }
+  .mn-title .mn-stack { gap: 8px; }
+  .mn-title .mn-btn { padding-top: 8px; padding-bottom: 8px; }
+}
+.mn-start-poi { display: grid; grid-template-columns: auto 1fr; align-items: center; gap: 10px; font-size: 13px; }
+.mn-start-poi .mn-field { width: 100%; min-width: 0; }
+.mn-start-poi select:focus-visible { outline: 3px solid var(--br-sun); outline-offset: 2px; }

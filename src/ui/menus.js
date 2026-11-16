@@ -15,11 +15,11 @@
 import './hud.css';
 import './menus.css';
 import { icon } from './icons.js';
-import { QUALITY_OPTIONS, DIFFICULTY_OPTIONS, sanitizeSettings } from './settings.js';
+import { QUALITY_OPTIONS, DIFFICULTY_OPTIONS, DEFAULT_SETTINGS, SPAWN_POIS, BINDING_LABELS, isBindableKey, keyLabel, rebindKey, sanitizeSettings } from './settings.js';
 
 const TIPS = [
   'Swing your pickaxe at trees, rocks and parked cars to gather building materials.',
-  'Q wall, C floor, V ramp, X cone. G switches between wood, brick and metal.',
+  'Choose wall, floor, ramp or cone. Rebind build controls in Settings.',
   'Shield Tonics stack on top of your health. Drink them before a fight.',
   'The storm hurts more every phase. Watch the timer in the top left.',
   'Chests glow and hum. Listen for them inside buildings.',
@@ -57,18 +57,20 @@ export function createMenus(root, opts = {}) {
     `<div class="mn-logo">
        <div class="mn-logo-top br-ol">BENTONVILLE</div>
        <div class="mn-logo-main br-ol-xl">ROYALE</div>
-       <div class="mn-logo-tag">32 players &middot; one town square &middot; build to survive</div>
+       <div class="mn-logo-tag">100 combatants &middot; build to survive</div>
      </div>
      <div class="mn-stack">
+       <label class="mn-start-poi"><span>Starting POI</span><select class="mn-field" data-ref="startingPoi">${Object.entries(SPAWN_POIS).map(([key, label]) => `<option value="${key}">${label}</option>`).join('')}</select></label>
        <button class="mn-btn mn-btn-hero" data-act="play">${icon('play')}<span>PLAY</span></button>
+       <button class="mn-btn" data-act="creative"><span>FREE BUILD</span></button>
        <button class="mn-btn" data-act="friends">${icon('people')}<span>WITH FRIENDS</span></button>
        <button class="mn-btn" data-act="settings">${icon('gear')}<span>SETTINGS</span></button>
      </div>
      <div class="mn-controls">
-       <span><kbd class="br-key">WASD</kbd>move</span><span><kbd class="br-key">SPACE</kbd>jump</span>
+       <span><kbd class="br-key" data-hint="movement">WASD</kbd>move</span><span><kbd class="br-key" data-hint="Space">SPACE</kbd>jump</span>
        <span><kbd class="br-key">LMB</kbd>fire</span><span><kbd class="br-key">RMB</kbd>aim</span>
-       <span><kbd class="br-key">E</kbd>loot</span><span><kbd class="br-key">Q C V X</kbd>build</span>
-       <span><kbd class="br-key">F</kbd>pickaxe</span><span><kbd class="br-key">M</kbd>map</span>
+       <span><kbd class="br-key" data-hint="KeyE">E</kbd>loot</span><span><kbd class="br-key" data-hint="building">Q C V X</kbd>build</span>
+       <span><kbd class="br-key" data-hint="KeyF">F</kbd>pickaxe</span><span><kbd class="br-key" data-hint="KeyM">M</kbd>map</span>
      </div>
      <div class="mn-foot">Map data &copy; OpenStreetMap contributors &middot; An original fan-made game, not affiliated with any other battle royale</div>`
   );
@@ -83,11 +85,24 @@ export function createMenus(root, opts = {}) {
     `<div class="mn-card">
        <h2 class="mn-h br-ol">SETTINGS</h2>
        <label class="mn-row"><span>Mouse sensitivity</span><input type="range" min="0.2" max="3" step="0.05" data-name="sensitivity"><output data-out="sensitivity"></output></label>
-       <label class="mn-row"><span>Volume</span><input type="range" min="0" max="1" step="0.05" data-name="volume"><output data-out="volume"></output></label>
+       <h3>GAMEPLAY &amp; DISPLAY</h3>
+       <label class="mn-row"><span>Drop / free-build location</span><select class="mn-field" data-name="spawnPoi">${Object.entries(SPAWN_POIS).map(([key, label]) => `<option value="${key}">${label}</option>`).join('')}</select></label>
+       <label class="mn-row"><span>Field of view</span><input type="range" min="50" max="110" step="1" data-name="fov"><output data-out="fov"></output></label>
+       <label class="mn-row"><span>Resolution scale</span><input type="range" min="0.5" max="1.5" step="0.05" data-name="renderScale"><output data-out="renderScale"></output></label>
+       <label class="mn-row"><span>Master volume</span><input type="range" min="0" max="1" step="0.05" data-name="volume"><output data-out="volume"></output></label>
+       <label class="mn-row"><span>Music volume</span><input type="range" min="0" max="1" step="0.05" data-name="musicVolume"><output data-out="musicVolume"></output></label>
        <div class="mn-row"><span>Graphics quality</span>${seg('quality', QUALITY_OPTIONS)}</div>
        <div class="mn-row"><span>Bot difficulty</span>${seg('difficulty', DIFFICULTY_OPTIONS)}</div>
        <label class="mn-row"><span>Invert mouse Y</span><input type="checkbox" class="mn-toggle" data-name="invertY"></label>
+       <label class="mn-row"><span>Auto-pickup ammo</span><input type="checkbox" class="mn-toggle" data-name="autoPickupAmmo"></label>
+       <label class="mn-row"><span>Toggle sprint</span><input type="checkbox" class="mn-toggle" data-name="toggleSprint"></label>
+       <label class="mn-row"><span>Show FPS</span><input type="checkbox" class="mn-toggle" data-name="showFPS"></label>
        <label class="mn-row mn-row-gtiles"><span>Real-world 3D view (Google)<small class="mn-hint" data-ref="gtilesHint"></small></span><input type="checkbox" class="mn-toggle" data-name="googleTiles"></label>
+       <h3>KEYBOARD</h3>
+       <p class="mn-hint">Select an action, then press a key. Conflicts swap assignments. Escape cancels; pause stays on Escape. Mouse buttons are fixed.</p>
+       <p class="mn-bind-status" data-ref="bindStatus" role="status" aria-live="polite"></p>
+       <div class="mn-bindings">${Object.entries(BINDING_LABELS).map(([action, label]) => `<div class="mn-binding"><span>${label}</span><button class="mn-bind" data-bind="${action}" aria-label="Rebind ${label}"></button></div>`).join('')}</div>
+       <button class="mn-btn mn-btn-small" data-act="reset-settings"><span>RESTORE DEFAULTS</span></button>
        <button class="mn-btn mn-btn-small" data-act="back">${icon('back')}<span>BACK</span></button>
      </div>`
   );
@@ -99,6 +114,7 @@ export function createMenus(root, opts = {}) {
     'mn-screen mn-friends',
     `<div class="mn-card">
        <h2 class="mn-h br-ol">WITH FRIENDS</h2>
+       <p class="mn-note">Up to 8 friends. Bots fill the 100-combatant match.</p>
        <label class="mn-row"><span>Your name</span><input class="mn-field" data-ref="name" maxlength="16" autocomplete="nickname"></label>
        <button class="mn-btn mn-btn-hero" data-act="host">${icon('people')}<span>HOST A MATCH</span></button>
        <label class="mn-row"><span>Room code</span><input class="mn-field mn-code-input" data-ref="code" maxlength="8" autocapitalize="characters" spellcheck="false" placeholder="BR4K2M"></label>
@@ -187,7 +203,7 @@ export function createMenus(root, opts = {}) {
     'mn-drop',
     `<div class="mn-drop-time br-ol-xl" data-ref="t">15</div>
      <div class="mn-drop-text"><b class="br-ol">CHOOSE YOUR DROP</b><span data-ref="zone"></span>
-     <span>Click the map to move your marker &middot; <kbd class="br-key">SPACE</kbd> to jump</span></div>`
+     <span>Click the map to move your marker &middot; <kbd class="br-key" data-hint="Space">SPACE</kbd> to jump</span></div>`
   );
   wrap.appendChild(banner);
   const D = {};
@@ -196,8 +212,11 @@ export function createMenus(root, opts = {}) {
   const screens = [title, settingsEl, friends, lobby, loading, pause, result];
   let settingsFrom = 'title';
   let current = null;
+  let pendingBinding = null;
 
   function show(screen, withBg) {
+    pendingBinding = null;
+    renderSettings();
     for (const s of screens) s.classList.toggle('is-on', s === screen);
     bg.classList.toggle('is-on', !!withBg);
     wrap.classList.toggle('is-active', !!screen);
@@ -211,15 +230,27 @@ export function createMenus(root, opts = {}) {
     ? 'Visual only. Streams photorealistic tiles from Google; collision is unchanged.'
     : 'Needs VITE_GOOGLE_MAPS_API_KEY in .env.local (see .env.example).';
   function renderSettings() {
+    title.querySelector('[data-ref=startingPoi]').value = settings.spawnPoi;
+    wrap.querySelectorAll('[data-hint]').forEach((hint) => {
+      const action = hint.dataset.hint;
+      const keys = action === 'movement' ? ['KeyW', 'KeyA', 'KeyS', 'KeyD'] : action === 'building' ? ['KeyQ', 'KeyC', 'KeyV', 'KeyX'] : [action];
+      hint.textContent = keys.map((key) => keyLabel(settings.keybindings[key])).join(' ');
+    });
+    settingsEl.querySelector('[data-name=spawnPoi]').value = settings.spawnPoi;
     settingsEl.querySelectorAll('input[type=range]').forEach((inp) => {
       inp.value = settings[inp.dataset.name];
       const out = settingsEl.querySelector(`[data-out="${inp.dataset.name}"]`);
-      out.textContent = inp.dataset.name === 'volume' ? Math.round(settings.volume * 100) + '%' : settings.sensitivity.toFixed(2) + 'x';
+      const name = inp.dataset.name;
+      out.textContent = name === 'fov' ? Math.round(settings[name]) + '°' : name.toLowerCase().includes('volume') ? Math.round(settings[name] * 100) + '%' : settings[name].toFixed(2) + 'x';
     });
     settingsEl.querySelectorAll('.mn-seg').forEach((s) => {
       s.querySelectorAll('button').forEach((b) => b.classList.toggle('is-on', b.dataset.val === settings[s.dataset.name]));
     });
-    settingsEl.querySelector('[data-name=invertY]').checked = settings.invertY;
+    settingsEl.querySelectorAll('input[type=checkbox]').forEach((inp) => { inp.checked = settings[inp.dataset.name]; });
+    settingsEl.querySelectorAll('[data-bind]').forEach((button) => {
+      button.textContent = pendingBinding === button.dataset.bind ? 'PRESS A KEY…' : keyLabel(settings.keybindings[button.dataset.bind]);
+      button.classList.toggle('is-listening', pendingBinding === button.dataset.bind);
+    });
     const gt = settingsEl.querySelector('[data-name=googleTiles]');
     gt.disabled = !gtilesAvailable;
     gt.checked = gtilesAvailable && settings.googleTiles;
@@ -235,8 +266,39 @@ export function createMenus(root, opts = {}) {
   settingsEl.querySelectorAll('.mn-seg button').forEach((b) => {
     b.addEventListener('click', () => commit({ [b.parentElement.dataset.name]: b.dataset.val }));
   });
-  settingsEl.querySelector('[data-name=invertY]').addEventListener('change', (e) => commit({ invertY: e.target.checked }));
-  settingsEl.querySelector('[data-name=googleTiles]').addEventListener('change', (e) => commit({ googleTiles: e.target.checked }));
+  settingsEl.querySelectorAll('input[type=checkbox]').forEach((inp) => {
+    inp.addEventListener('change', () => commit({ [inp.dataset.name]: inp.checked }));
+  });
+  settingsEl.querySelector('[data-name=spawnPoi]').addEventListener('change', (event) => commit({ spawnPoi: event.target.value }));
+  title.querySelector('[data-ref=startingPoi]').addEventListener('change', (event) => commit({ spawnPoi: event.target.value }));
+  const bindingStatus = settingsEl.querySelector('[data-ref=bindStatus]');
+  settingsEl.querySelectorAll('[data-bind]').forEach((button) => {
+    button.addEventListener('click', () => {
+      pendingBinding = button.dataset.bind;
+      bindingStatus.textContent = 'Press a key for ' + BINDING_LABELS[pendingBinding] + '. Escape cancels.';
+      renderSettings();
+    });
+  });
+  window.addEventListener('keydown', (event) => {
+    if (!pendingBinding || current !== settingsEl) return;
+    event.preventDefault();
+    event.stopImmediatePropagation();
+    if (event.repeat) return;
+    if (event.code === 'Escape') {
+      pendingBinding = null;
+      bindingStatus.textContent = 'Binding cancelled.';
+      renderSettings();
+      return;
+    }
+    if (!isBindableKey(event.code) || event.altKey || event.metaKey || (event.ctrlKey && event.code !== 'ControlLeft')) {
+      bindingStatus.textContent = 'Use a letter, number, arrow, punctuation, Space, Tab, left Shift or left Control.';
+      return;
+    }
+    const action = pendingBinding;
+    pendingBinding = null;
+    commit({ keybindings: rebindKey(settings.keybindings, action, event.code) });
+    bindingStatus.textContent = BINDING_LABELS[action] + ' bound to ' + keyLabel(event.code) + '.';
+  }, true);
 
   // ---------------------------------------------------------------- buttons
   const click = (fn) => () => {
@@ -249,7 +311,13 @@ export function createMenus(root, opts = {}) {
     b.addEventListener(
       'click',
       click(() => {
-        if (act === 'play') opts.onPlay && opts.onPlay();
+        if (act === 'play') opts.onPlay && opts.onPlay({ poi: settings.spawnPoi });
+        else if (act === 'creative') opts.onPlayCreative && opts.onPlayCreative({ poi: settings.spawnPoi });
+        else if (act === 'reset-settings') {
+          pendingBinding = null;
+          commit(DEFAULT_SETTINGS);
+          bindingStatus.textContent = 'All settings and keyboard bindings restored.';
+        }
         else if (act === 'friends') api.showFriends();
         else if (act === 'host') opts.onHost && opts.onHost(F.name.value);
         else if (act === 'join') opts.onJoin && opts.onJoin(F.code.value, F.name.value);
@@ -363,5 +431,6 @@ export function createMenus(root, opts = {}) {
       renderSettings();
     },
   };
+  renderSettings();
   return api;
 }

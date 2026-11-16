@@ -19,6 +19,7 @@ function showError(msg) {
 let settings = loadSettings();
 sfx.autoUnlock(window);
 sfx.setVolume(settings.volume);
+sfx.setMusicVolume(settings.musicVolume);
 
 // Optional local menu music, served only by the local dev/preview server from
 // local-music/menu.mp3 (git-ignored, never built or deployed). Falls back to
@@ -62,11 +63,12 @@ const menus = createMenus(uiRoot, {
   settings,
   onClick: () => sfx.play('ui_click'),
   onHover: () => sfx.play('ui_hover', { volume: 0.4 }),
-  onPlay: () => play(),
+  onPlay: (options) => play({ ...options, mode: 'battle' }),
+  onPlayCreative: (options) => play({ ...options, mode: 'creative' }),
   onPlayAgain: () => {
     if (game && game.role === 'host' && match) startHosted();
     else if (game && game.role === 'client') menus.showLobby(match ? match.lobbyInfo({ status: 'Waiting for the host to start again' }) : { status: 'The host starts the next match' });
-    else play();
+    else play({ mode: game?.mode || 'battle' });
   },
   onResume: () => game && game.pause(false),
   onLeave: () => {
@@ -90,7 +92,7 @@ const menus = createMenus(uiRoot, {
     saveSettings(s);
     googleTiles.setEnabled(s.googleTiles);
     if (game) game.applySettings(s);
-    else sfx.setVolume(s.volume);
+    else { sfx.setVolume(s.volume); sfx.setMusicVolume(s.musicVolume); }
   },
 });
 
@@ -101,12 +103,12 @@ async function ensureLoaded() {
   }
 }
 
-async function play() {
+async function play(options = {}) {
   try {
     closeMatch();
     game.prepareNet({ role: 'solo' });
     await ensureLoaded();
-    game.startMatch();
+    game.startMatch(undefined, options);
   } catch (err) {
     console.error(err);
     showError('Could not start the match: ' + (err && err.message ? err.message : err));

@@ -29,6 +29,27 @@ function pointInPoly(p, n, x, z) {
   return inside;
 }
 
+// One shared shell layout drives visible openings and collision geometry.
+export function buildingWallPanels(pts, height) {
+  const panels = [];
+  for (let i = 0; i < pts.length; i++) {
+    const a = pts[i], b = pts[(i + 1) % pts.length];
+    const length = Math.hypot(b[0] - a[0], b[1] - a[1]);
+    if (length < 0.05) continue;
+    const panel = (start, end, y0, y1) => panels.push({
+      a: [a[0] + (b[0] - a[0]) * start, a[1] + (b[1] - a[1]) * start],
+      b: [a[0] + (b[0] - a[0]) * end, a[1] + (b[1] - a[1]) * end], y0, y1,
+    });
+    if (length >= 5 && height >= 3) {
+      const gap = 1.2 / length;
+      panel(0, 0.5 - gap, 0, height);
+      panel(0.5 + gap, 1, 0, height);
+      panel(0.5 - gap, 0.5 + gap, Math.min(3.2,height-0.15), height);
+    } else panel(0, 1, 0, height);
+  }
+  return panels;
+}
+
 export class World {
   constructor(mapData) {
     this.data = mapData;
@@ -108,6 +129,23 @@ export class World {
     this._each(minX, minZ, maxX, maxZ, true, (cell) => cell.polys.push(c));
     this.counts.polys++;
     return c;
+  }
+
+  /** Ground-floor shell with open doorways and an intact, walkable roof. */
+  addBuilding(building) {
+    const panels = buildingWallPanels(building.p, building.h);
+    for (const panel of panels) {
+      const dx = panel.b[0] - panel.a[0], dz = panel.b[1] - panel.a[1];
+      const length = Math.hypot(dx, dz);
+      const nx = -dz / length * 0.12, nz = dx / length * 0.12;
+      const pts = [[panel.a[0]+nx,panel.a[1]+nz],[panel.b[0]+nx,panel.b[1]+nz],
+        [panel.b[0]-nx,panel.b[1]-nz],[panel.a[0]-nx,panel.a[1]-nz]];
+      const collider = this.addPoly(pts, panel.y1, 'building', building.mat, building);
+      collider.y0 = panel.y0;
+    }
+    const roof = this.addPoly(building.p, building.h, 'building', building.mat, building);
+    roof.y0 = building.h - 0.18;
+    return roof;
   }
 
   addCircle(x, z, r, h, kind, mat, hp, ref) {
@@ -244,6 +282,7 @@ export class World {
       const polys = cell.polys;
       for (let i = 0; i < polys.length && !hit; i++) {
         const c = polys[i];
+        if (c.y0 > PIECE_GROUND_BAND) continue;
         if (x < c.minX - r || x > c.maxX + r || z < c.minZ - r || z > c.maxZ + r) continue;
         if (pointInPoly(c.p, c.n, x, z) || this._polyDist2(c, x, z) < r * r) hit = true;
       }
@@ -348,6 +387,9 @@ export class World {
     if (!cell) return y;
     const dyn = cell.dyn;
     const lim = feetY + step;
+    for (const c of cell.polys) {
+      if (c.y0 > lim && c.y0 < y && pointInPoly(c.p, c.n, x, z)) y = c.y0;
+    }
     for (let i = 0; i < dyn.length; i++) {
       const d = dyn[i];
       if (!d.surf || x < d.minX || x > d.maxX || z < d.minZ || z > d.maxZ) continue;
@@ -385,7 +427,7 @@ export class World {
             const c = polys[i];
             if (c.stamp === stamp) continue;
             c.stamp = stamp;
-            if (feet >= c.h - step) continue; // on top of it / can step onto it
+            if (head <= (c.y0 || 0) || feet >= c.h - step) continue; // on top of it / can step onto it
             const x = pos.x;
             const z = pos.z;
             if (x < c.minX - r || x > c.maxX + r || z < c.minZ - r || z > c.maxZ + r) continue;
@@ -584,7 +626,7 @@ export class World {
             const u = (wx * dz - wz * dx) / den;
             if (u < 0 || u > 1) continue;
             const y = oy + dy * t;
-            if (y < 0 || y > c.h) continue;
+            if (y < (c.y0 || 0) || y > c.h) continue;
             best = t;
             found = true;
             const l = Math.hypot(ex, ez) || 1;
@@ -601,7 +643,8 @@ export class World {
             out.kind = c.kind;
           }
           if (dy !== 0) {
-            const t = (c.h - oy) / dy;
+            const capY = dy > 0 && c.y0 > 0 ? c.y0 : c.h;
+            const t = (capY - oy) / dy;
             if (t > 1e-4 && t < best) {
               const x = ox + dx * t;
               const z = oz + dz * t;
@@ -635,7 +678,7 @@ export class World {
             const t = (-hb - Math.sqrt(disc)) / a2;
             if (t <= 1e-4 || t >= best) continue;
             const y = oy + dy * t;
-            if (y < 0 || y > c.h) continue;
+            if (y < (c.y0 || 0) || y > c.h) continue;
             best = t;
             found = true;
             out.nx = (ox + dx * t - c.x) / c.r;

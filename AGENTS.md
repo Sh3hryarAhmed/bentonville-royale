@@ -52,9 +52,9 @@ Before doing repository work:
 - AI provider: none. Game bots are local scripted logic, not model calls.
 - Hosting: static `dist/` build; Vercel ignore rules exist, but live hosting and production configuration are unverified.
 
-Implemented paths include solo matches with bots, drop/glide, shooting, loot, building, storm, HUD, settings, and host/join friend lobbies (up to eight humans). These are source capabilities, not a claim that every flow has passed end-to-end verification.
+Implemented paths include solo matches with bots, drop/glide, shooting, loot, building, storm, HUD, settings, and host/join friend lobbies (up to eight humans, bots filling 100 total combatants), a solo free-build mode, remappable controls, and expanded POI context. These are source capabilities, not a claim that every flow has passed end-to-end verification.
 
-Boundaries: no dedicated trusted game server, account system, persistent match service, or verified anti-cheat. The game loads `public/data/bentonville-osm.json`; terrain, canopy, and imagery outputs are not wired into the runtime. Google 3D tiles are optional visual streaming only.
+Boundaries: no dedicated trusted game server, account system, persistent match service, or verified anti-cheat. The game loads `public/data/bentonville-osm.json` and supplemental `public/data/poi-expansion.json`; terrain, canopy, and imagery outputs are not wired into the runtime. Google 3D tiles are optional visual streaming only.
 
 Never convert planned, prototype, mocked, or local-only behavior into documented production fact.
 
@@ -633,7 +633,7 @@ npm run build
 node tools/qa/smoke.mjs --url http://localhost:5173
 ```
 
-There are no root format, lint, typecheck, unit-test, integration-test, or coverage commands configured. The QA package's `npm test` is a failing placeholder; use the smoke command directly. Do not report 80% coverage or a passing test suite without adding and measuring actual tests. The smoke harness reports console/network errors and blank canvases without necessarily failing; inspect its JSON output.
+Root `npm test` runs Node unit/integration tests and `npm run test:coverage` measures their coverage. There are no root format, lint, or typecheck commands configured. The QA package's `npm test` is a failing placeholder; use the smoke command directly. Do not report 80% coverage or a passing test suite without adding and measuring actual tests. The smoke harness reports console/network errors and blank canvases without necessarily failing; inspect its JSON output.
 
 Minimum expectations:
 
@@ -783,5 +783,5 @@ At handoff, confirm AGENTS.md was checked and identify any nested instructions. 
 - Product: Bentonville Royale, a browser battle royale prototype.
 - Stack: JavaScript, Vite, Three.js, PeerJS; no database, account authentication, or model provider.
 - Hosting status: not verified.
-- Current limitations: desktop input; no trusted dedicated multiplayer backend; incomplete automated coverage; additional terrain/imagery not consumed at runtime.
+- Current limitations: desktop input; no trusted dedicated multiplayer backend; browser-only coverage not yet measured alongside Node tests; approximate supplemental POI geometry; additional terrain/imagery not consumed at runtime.
 - Keep `README.md` synchronized with setup, architecture, environment, deployment, and behavior changes.

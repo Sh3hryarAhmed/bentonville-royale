@@ -1,0 +1,11 @@
+import assert from 'node:assert/strict';
+export default async function(page,h) {
+ await page.locator('[data-act=creative]').click();await page.waitForFunction(()=>window.__game?.game.loaded,null,{timeout:120000});
+ await page.evaluate(()=>{const g=window.__game.game;g.applySettings({...g.settings,difficulty:'hard'});g.startMatch(248,{mode:'battle',poi:'square'});g.jump();g.player.god=true;g.player.invulnerable=true;g.paused=true;g.input.releaseAll();});
+ for(let chunk=0;chunk<12;chunk++){
+  const summary=await page.evaluate(()=>{const g=window.__game.game;for(let i=0;i<200;i++){g.time+=.05;g._simulate(.05);}g._present(.016);return {seconds:g.matchTime,alive:g.combat.aliveCount,pieces:g.structures.count,botBuilds:g.bots.brains.reduce((s,b)=>s+b.builds,0),errors:g.errors};});
+  assert.equal(summary.errors.length,0);console.log('[simulation]',JSON.stringify(summary));await page.waitForTimeout(10);
+ }
+ const hard=await page.evaluate(()=>{const g=window.__game.game;return {built:g.bots.brains.reduce((s,b)=>s+b.builds,0),shots:g.bots.brains.reduce((s,b)=>s+b.shots,0),states:g.bots.brains.reduce((s,b)=>(s[b.state]=(s[b.state]||0)+1,s),{}),finite:g.bots.list.every(b=>[b.pos.x,b.pos.y,b.pos.z,b.health].every(Number.isFinite))};});assert.equal(hard.finite,true);assert.ok(hard.shots>0);assert.ok(hard.built>0);console.log('[hard-bots]',JSON.stringify(hard));await h.shot('hard-120-seconds');
+ const snapshot=await page.evaluate(()=>{const g=window.__game.game;g.prepareNet({role:'host',selfId:'host'});g.setRoster([{id:'host',host:true},...Array.from({length:7},(_,i)=>({id:'guest'+i,name:'Guest '+i}))]);g.startMatch(51,{mode:'battle',poi:'square'});const s=g.collectSnap();const counts={total:g.totalActors,bots:g.bots.list.length,guests:g.remotes.length};g.prepareNet({role:'client',selfId:'guest0',hostId:'host'});g.startMatch(51);g.applySnap(s);return {...counts,clientStorm:g.storm.active,clientTotal:g.totalActors,puppets:g.puppets.size,errors:g.errors};});assert.equal(snapshot.total,100);assert.equal(snapshot.bots,92);assert.equal(snapshot.guests,7);assert.equal(snapshot.clientStorm,false);assert.equal(snapshot.clientTotal,100);assert.equal(snapshot.errors.length,0);console.log('[snapshot-roundtrip]',JSON.stringify(snapshot));
+}

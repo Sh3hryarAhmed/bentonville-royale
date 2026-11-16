@@ -58,38 +58,8 @@ export const AMMO = {
 
 // spread values are half-angles in radians. `bloom` is added per shot and
 // decays; moving/jumping multiplies the total.
-export const WEAPONS = {
-  rifle: {
-    id: 'rifle', name: 'Ranger Rifle', icon: 'rifle', model: 'rifle', sound: 'shot_rifle', ammo: 'medium',
-    damage: 30, headMult: 1.6, rate: 5.6, auto: true, mag: 30, reload: 2.2,
-    spread: 0.006, bloom: 0.0045, maxBloom: 0.03, pellets: 1, range: 280, falloffStart: 60, falloffEnd: 160, minFalloff: 0.65,
-    zoom: 0.72, twoHanded: true, botRange: 75, tracer: 0xfff0b0,
-  },
-  smg: {
-    id: 'smg', name: 'Hornet SMG', icon: 'smg', model: 'smg', sound: 'shot_smg', ammo: 'light',
-    damage: 17, headMult: 1.5, rate: 11.5, auto: true, mag: 30, reload: 2.0,
-    spread: 0.012, bloom: 0.004, maxBloom: 0.04, pellets: 1, range: 180, falloffStart: 25, falloffEnd: 70, minFalloff: 0.5,
-    zoom: 0.8, twoHanded: true, botRange: 35, tracer: 0xffe9a0,
-  },
-  shotgun: {
-    id: 'shotgun', name: 'Thumper Shotgun', icon: 'shotgun', model: 'shotgun', sound: 'shot_shotgun', ammo: 'shells',
-    damage: 10, headMult: 1.4, rate: 1.05, auto: false, mag: 5, reload: 3.4,
-    spread: 0.05, bloom: 0, maxBloom: 0, pellets: 9, range: 70, falloffStart: 8, falloffEnd: 30, minFalloff: 0.25,
-    zoom: 0.86, twoHanded: true, botRange: 14, tracer: 0xffd890,
-  },
-  sniper: {
-    id: 'sniper', name: 'Longshot Sniper', icon: 'sniper', model: 'sniper', sound: 'shot_sniper', ammo: 'heavy',
-    damage: 105, headMult: 2.2, rate: 0.75, auto: false, mag: 3, reload: 2.9,
-    spread: 0.0008, bloom: 0, maxBloom: 0, pellets: 1, range: 600, falloffStart: 600, falloffEnd: 600, minFalloff: 1,
-    hipSpread: 0.03, zoom: 0.3, twoHanded: true, botRange: 130, tracer: 0xd8f4ff,
-  },
-  pistol: {
-    id: 'pistol', name: 'Sidekick Pistol', icon: 'pistol', model: 'pistol', sound: 'shot_pistol', ammo: 'light',
-    damage: 24, headMult: 1.6, rate: 5.2, auto: false, mag: 14, reload: 1.4,
-    spread: 0.008, bloom: 0.006, maxBloom: 0.035, pellets: 1, range: 200, falloffStart: 30, falloffEnd: 90, minFalloff: 0.55,
-    zoom: 0.8, twoHanded: false, botRange: 40, tracer: 0xfff0b0,
-  },
-};
+export { OG_WEAPONS as WEAPONS } from '../game/weaponStats.js';
+import { OG_WEAPONS as WEAPONS } from '../game/weaponStats.js';
 export const WEAPON_IDS = Object.keys(WEAPONS);
 
 export const CONSUMABLES = {
@@ -119,9 +89,12 @@ export const BUILD = {
 
 // The storm: `wait` seconds holding, then `shrink` seconds closing to `radius`.
 export const STORM = {
-  startRadius: 620,
+  graceSeconds: 120,
+  startRadius: 6500,
   phases: [
-    { wait: 55, shrink: 55, radius: 340, dps: 1 },
+    { wait: 30, shrink: 180, radius: 1800, dps: 1 },
+    { wait: 45, shrink: 150, radius: 900, dps: 1 },
+    { wait: 40, shrink: 100, radius: 420, dps: 2 },
     { wait: 40, shrink: 45, radius: 180, dps: 2 },
     { wait: 35, shrink: 35, radius: 90, dps: 3 },
     { wait: 25, shrink: 30, radius: 40, dps: 5 },
@@ -131,10 +104,10 @@ export const STORM = {
 };
 
 export const MATCH = {
-  bots: 31,
-  chests: 70,
-  floorLoot: 110,
-  ammoBoxes: 45,
+  bots: 99,
+  chests: 240,
+  floorLoot: 500,
+  ammoBoxes: 160,
 };
 
 export const DIFFICULTY = {
@@ -154,7 +127,9 @@ export const QUALITY = {
 // Drop zones: each match the first circle is centred near one of these.
 // Keys match `landmarks` in the map data.
 export const DROP_ZONES = [
-  { key: 'square', label: 'Downtown Square' },
+  { key: 'square', label: 'Bentonville Square' },
+  { key: 'bentonville_west', label: 'Bentonville West' },
+  { key: 'bentonville_high', label: 'Bentonville High School' },
   { key: 'crystal_bridges', label: 'Crystal Bridges' },
   { key: 'momentary', label: 'The Momentary' },
   { key: 'market_8th', label: '8th Street Market' },

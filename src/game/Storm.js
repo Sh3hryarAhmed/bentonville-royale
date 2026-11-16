@@ -36,7 +36,7 @@
 //   During a shrink, centre and radius share one eased parameter, which keeps every
 //   intermediate circle inside the previous one and around the target.
 
-import { STORM, clamp, lerp } from '../core/config.js';
+import { STORM, PLAYER, clamp, lerp } from '../core/config.js';
 
 const EDGE_WARN = 18; // metres inside the edge where intensity starts to rise
 const DEEP = 90; // metres outside the edge for full intensity
@@ -47,7 +47,10 @@ export class Storm {
   constructor({ world } = {}) {
     this.world = world || null;
     this.phases = STORM.phases;
-    this.totalTime = this.phases.reduce((s, p) => s + p.wait + p.shrink, 0);
+    this.totalTime = STORM.graceSeconds + this.phases.reduce((s, p) => s + p.wait + p.shrink, 0);
+    this.enabled = true;
+    this.active = false;
+    this.graceLeft = STORM.graceSeconds;
     this._rng = Math.random;
     this._center = { x: 0, z: 0 };
     this._from = { x: 0, z: 0, r: STORM.startRadius };
@@ -68,28 +71,21 @@ export class Storm {
     this._hud = { phase: 1, secondsLeft: 0, state: 'waiting', outside: false };
   }
 
-  reset(rng, center) {
+  reset(rng, center, { enabled = true } = {}) {
+    this.phases = STORM.phases.map(phase => ({ ...phase }));
+    this.enabled = enabled;
+    this.active = false;
+    this.graceLeft = STORM.graceSeconds;
     this._rng = typeof rng === 'function' ? rng : Math.random;
     const b = this._bounds();
-    const R = STORM.startRadius;
+    const R = b ? Math.hypot(b.maxX - b.minX, b.maxZ - b.minZ) / 2 + 20 : STORM.startRadius;
     const tx = center && Number.isFinite(center.x) ? center.x : 0;
     const tz = center && Number.isFinite(center.z) ? center.z : 0;
     this._center.x = tx;
     this._center.z = tz;
 
-    // Map centre = projection origin (downtown); pull it toward the drop zone so the drop
-    // zone is at most 0.4 R from the start centre, then keep the whole circle in bounds.
-    let sx = 0;
-    let sz = 0;
-    const dx = tx - sx;
-    const dz = tz - sz;
-    const d = Math.hypot(dx, dz);
-    const keep = R * 0.4;
-    if (d > keep) {
-      sx += (dx / d) * (d - keep);
-      sz += (dz / d) * (d - keep);
-    }
-    const c = this._clampIn(sx, sz, R, b);
+    // The opening circle encloses the entire rectangular region, including Centerton.
+    const c = b ? { x: (b.minX + b.maxX) / 2, z: (b.minZ + b.maxZ) / 2 } : { x: 0, z: 0 };
     this.cx = c.x;
     this.cz = c.z;
     this.r = R;
@@ -107,8 +103,15 @@ export class Storm {
   }
 
   update(dt) {
-    if (!(dt > 0) || this.mode === 'done') return;
+    if (!(dt > 0) || this.mode === 'done' || !this.enabled) return;
     let left = dt;
+    if (this.graceLeft > 0) {
+      const step = Math.min(left, this.graceLeft);
+      this.graceLeft -= step;
+      this.elapsed += step;
+      left -= step;
+      this.active = this.graceLeft <= 0;
+    }
     // loop so a huge dt walks through every stage it crosses
     while (left > 0 && this.mode !== 'done') {
       const p = this.phases[this.phaseIndex];
@@ -125,13 +128,15 @@ export class Storm {
 
   /** Debug: jump to the end of the current stage (wait -> shrink, shrink -> next phase). */
   skip() {
-    if (this.mode === 'done') return;
+    if (!this.enabled || this.mode === 'done') return;
+    if (this.graceLeft > 0) { this.update(this.graceLeft); return; }
     const p = this.phases[this.phaseIndex];
     const len = this.shrinking ? p.shrink : p.wait;
     this.update(Math.max(1e-6, len - this._stageT));
   }
 
   isOutside(x, z) {
+    if (!this.active) return false;
     if (this.r <= 0) return true;
     const dx = x - this.cx;
     const dz = z - this.cz;
@@ -139,11 +144,13 @@ export class Storm {
   }
 
   distanceOutside(x, z) {
+    if (!this.active) return 0;
     return Math.max(0, Math.hypot(x - this.cx, z - this.cz) - this.r);
   }
 
   /** 0 = safely inside ... 1 = deep in the storm. Rises a little just inside the edge. */
   intensityAt(x, z) {
+    if (!this.active) return 0;
     if (this.r <= 0) return 1;
     const s = Math.hypot(x - this.cx, z - this.cz) - this.r; // signed distance, > 0 outside
     if (s <= -EDGE_WARN) return 0;
@@ -203,7 +210,9 @@ export class Storm {
 
   _pickNext(first) {
     const p = this.phases[this.phaseIndex];
-    const nr = Math.max(0, Math.min(p.radius, this.r));
+    const bounds = this._bounds();
+    const fit = bounds ? Math.min(bounds.maxX-bounds.minX, bounds.maxZ-bounds.minZ) * 0.47 : Infinity;
+    const nr = Math.max(0, Math.min(p.radius, this.r, fit));
     const slack = Math.max(0, this.r - nr) * 0.999; // tiny margin against float error
     const rng = this._rng;
     let bestX = this.cx;
@@ -238,9 +247,15 @@ export class Storm {
       bestX = this.cx;
       bestZ = this.cz;
     }
-    this.nextCx = bestX;
-    this.nextCz = bestZ;
+    const bounded = this._clampIn(bestX, bestZ, nr, bounds);
+    this.nextCx = bounded.x;
+    this.nextCz = bounded.z;
     this.nextR = nr;
+    // Smoothstep peaks at 1.5x its average speed. Allow a sprinting player
+    // to outrun even the fastest-moving edge on the geographically larger map.
+    const travel = this.r - nr + Math.hypot(this.cx-bounded.x, this.cz-bounded.z);
+    p.shrink = Math.max(p.shrink, Math.ceil(1.5*travel/(PLAYER.sprintSpeed*0.7)));
+    this.totalTime = STORM.graceSeconds + this.phases.reduce((sum, phase) => sum+phase.wait+phase.shrink,0);
   }
 
   _goodCentre(x, z) {
@@ -270,7 +285,12 @@ export class Storm {
   _refresh() {
     const last = this.phaseIndex >= this.phases.length - 1;
     const p = this.phases[this.phaseIndex];
-    this.dps = p.dps;
+    this.dps = this.active && this.enabled ? p.dps : 0;
+    if (!this.enabled || this.graceLeft > 0) {
+      this.mode = this.enabled ? 'clear' : 'disabled';
+      this.secondsLeft = this.enabled ? this.graceLeft : 0;
+      return;
+    }
     if (this.mode === 'done') {
       this.secondsLeft = 0;
       return;

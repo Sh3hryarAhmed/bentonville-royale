@@ -1,0 +1,193 @@
+{
+  "version": 1,
+  "retrieved": "2026-11-16",
+  "geometryNote": "Existing Bentonville OSM footprints remain authoritative. Supplemental school campuses, fields and westward route context are original approximate exterior geometry around public locations, not surveyed footprints or real interiors. Live OSM tile requests returned 503 and Overpass returned 406 during research. Crystal Bridges uses original simplified pavilion geometry to leave the pond areas open, replacing the cached outer-ring-only monolithic museum footprint.",
+  "sources": [
+    "https://bwhs.bentonvillek12.org/",
+    "https://bhs.bentonvillek12.org/",
+    "https://www.bentonville.ar.gov/773/Memorial-Park",
+    "https://crystalbridges.org/architecture/",
+    "https://corporate.walmart.com/about/newhomeoffice",
+    "https://www.downtownbentonville.org/"
+  ],
+  "pois": [
+    {
+      "key": "bentonville_west",
+      "name": "Bentonville West",
+      "lat": 36.3776,
+      "lon": -94.297,
+      "radius": 330,
+      "type": "school",
+      "color": "#193d7d",
+      "approximate": true,
+      "buildings": [
+        [
+          -70,
+          0,
+          110,
+          70,
+          10
+        ],
+        [
+          45,
+          -28,
+          90,
+          42,
+          9
+        ],
+        [
+          42,
+          38,
+          80,
+          36,
+          8
+        ],
+        [
+          -35,
+          -75,
+          75,
+          52,
+          13
+        ]
+      ],
+      "field": [
+        100,
+        150
+      ]
+    },
+    {
+      "key": "bentonville_high",
+      "name": "Bentonville High School",
+      "lat": 36.3516,
+      "lon": -94.1977,
+      "radius": 350,
+      "type": "school",
+      "color": "#bc8d23",
+      "approximate": true,
+      "buildings": [
+        [
+          -70,
+          -20,
+          120,
+          65,
+          10
+        ],
+        [
+          45,
+          -38,
+          90,
+          45,
+          9
+        ],
+        [
+          35,
+          35,
+          95,
+          45,
+          9
+        ],
+        [
+          -55,
+          70,
+          80,
+          55,
+          13
+        ]
+      ],
+      "field": [
+        140,
+        140
+      ]
+    },
+    {
+      "key": "square",
+      "name": "Bentonville Square",
+      "lat": 36.372648,
+      "lon": -94.208438,
+      "radius": 120,
+      "type": "square",
+      "useExisting": true
+    },
+    {
+      "key": "home_office",
+      "name": "Walmart Home Office",
+      "lat": 36.36363,
+      "lon": -94.1935,
+      "radius": 420,
+      "type": "office",
+      "useExisting": true
+    },
+    {
+      "key": "crystal_bridges",
+      "name": "Crystal Bridges",
+      "lat": 36.3827,
+      "lon": -94.20354,
+      "radius": 210,
+      "type": "museum",
+      "useExisting": true,
+      "replaceExisting": true,
+      "approximate": true,
+      "color": "#d0c7b1",
+      "buildings": [
+        [
+          -60,
+          0,
+          32,
+          70,
+          10
+        ],
+        [
+          0,
+          0,
+          32,
+          70,
+          10
+        ],
+        [
+          60,
+          0,
+          32,
+          70,
+          10
+        ],
+        [
+          -95,
+          -62,
+          55,
+          42,
+          9
+        ],
+        [
+          95,
+          -62,
+          55,
+          42,
+          9
+        ],
+        [
+          -95,
+          62,
+          55,
+          42,
+          9
+        ],
+        [
+          95,
+          62,
+          55,
+          42,
+          9
+        ]
+      ]
+    },
+    {
+      "key": "memorial_park",
+      "name": "Memorial Park",
+      "lat": 36.3762,
+      "lon": -94.19254,
+      "radius": 340,
+      "type": "park",
+      "useExisting": true
+    }
+  ]
+}

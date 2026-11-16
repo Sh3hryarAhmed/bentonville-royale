@@ -34,9 +34,11 @@
 // without allocating. Characters beyond QUALITY[q].charDist are hidden and not
 // animated; past half that distance they animate at half rate.
 
+import { getWeaponStats } from './weaponStats.js';
 import * as THREE from 'three';
 import { Character } from './Character.js';
 import { Inventory } from './Inventory.js';
+import { advanceBotBuild } from './botBuilding.js';
 import {
   PLAYER, WEAPONS, CONSUMABLES, PICKAXE, BUILD, MATERIALS, RARITIES, DIFFICULTY, QUALITY,
   BOT_NAMES, DROP_ZONES, angleDelta, clamp,
@@ -386,6 +388,7 @@ export class Bots {
       b.state = state;
       b.stateTime = 0;
       if (state === 'engage') this._startEngage(b);
+      else b.buildSequence = null;
     }
     a.botState = state;
 
@@ -424,6 +427,9 @@ export class Bots {
         speed = b.targetVisible ? PLAYER.runSpeed : PLAYER.sprintSpeed;
         if (!b.targetVisible && d < 1.5) b.target = null; // reached last seen spot
         this._maybeBuild(b, fx, fz, d);
+        // Hold the anchored cell briefly while assembling cover. Moving between
+        // pieces otherwise spreads a defensive box across unrelated grid cells.
+        if (b.buildSequence) speed = 0;
         break;
       }
       case 'retreat': {
@@ -869,35 +875,7 @@ export class Bots {
   }
 
   _maybeBuild(b, fx, fz, d) {
-    const st = this.structures;
-    if (!st || b.buildRolled || !b.targetVisible) return;
-    if (this.time < b.buildCooldown) return;
-    b.buildRolled = true;
-    if (this.rng() > this.diff.buildChance) return;
-    const inv = b.actor.inventory;
-    let mat = null;
-    let most = BUILD.cost - 1;
-    for (const m of MATERIALS) {
-      if (inv.mats[m] > most) {
-        most = inv.mats[m];
-        mat = m;
-      }
-    }
-    if (!mat) return;
-    const a = b.actor;
-    const heading = Math.atan2(fx, -fz);
-    const kind = d > 25 && this.rng() < 0.5 ? 'ramp' : 'wall';
-    const placement = st.plan(kind, a.pos, heading, 0);
-    if (!placement || !placement.valid) return;
-    if (!inv.spendMats(mat, BUILD.cost)) return;
-    const piece = st.place(placement, mat, a);
-    if (!piece) inv.mats[mat] += BUILD.cost;
-    else {
-      b.buildCooldown = this.time + 5 + this.rng() * 6;
-      b.builds++;
-      // run up a ramp toward the target for a moment
-      if (kind === 'ramp') b.wantJump = false;
-    }
+    advanceBotBuild(b, this.structures, this.diffName, this.time, this.rng, fx, fz, d, this.diff.buildChance);
   }
 
   // ------------------------------------------------------------- steering
@@ -1007,7 +985,7 @@ export class Bots {
       if (b.reloading <= 0) {
         const it = inv.current();
         if (it && it.type === 'weapon') {
-          const w = WEAPONS[it.id];
+          const w = getWeaponStats(it.id, it.rarity);
           it.mag += inv.takeAmmo(w.ammo, w.mag - it.mag);
         }
       }
@@ -1059,7 +1037,7 @@ export class Bots {
       if (dist < PICKAXE.range + 0.4) this._swingAt(b, tgt.pos.x, tgt.pos.y + CHEST, tgt.pos.z, tgt);
       return;
     }
-    const w = WEAPONS[it.id];
+    const w = getWeaponStats(it.id, it.rarity);
     if (it.mag <= 0) {
       if (inv.ammo[w.ammo] > 0) this._startReload(b, it);
       else this._chooseWeapon(b, dist);
@@ -1068,7 +1046,7 @@ export class Bots {
     if (dist > w.range) return;
     // bursts: `burst` is how much of the time a bot keeps the trigger down
     const diff = this.diff;
-    if (b.burstLeft <= 0) {
+    if (b.burstLeft <= 0 && !(b.weaponBurstLeft > 0)) {
       if (b.burstPaused) {
         b.burstPaused = false;
         b.burstLeft = w.auto ? 3 + Math.floor(this.rng() * 7 * diff.burst) : 1 + Math.floor(this.rng() * 3 * diff.burst);
@@ -1105,7 +1083,10 @@ export class Bots {
     b.bloom = Math.min(w.maxBloom, b.bloom + w.bloom);
     b.burstLeft--;
     b.shots++;
-    b.fireCd = 1 / w.rate + (w.auto ? 0 : 0.12 + this.rng() * 0.2);
+    if (w.burstCount) {
+      b.weaponBurstLeft = b.weaponBurstLeft > 0 ? b.weaponBurstLeft - 1 : w.burstCount - 1;
+      b.fireCd = b.weaponBurstLeft > 0 ? w.burstInterval : w.burstCount / w.rate - (w.burstCount - 1) * w.burstInterval;
+    } else b.fireCd = 1 / w.rate + (w.auto ? 0 : 0.12 + this.rng() * 0.2);
     if (ch) ch.fire();
     if (this.combat) this.combat.fireWeapon(a, it, _origin, _dir, spread);
     if (it.mag <= 0 && inv.ammo[w.ammo] > 0) this._startReload(b, it);
@@ -1135,8 +1116,9 @@ export class Bots {
 
   _startReload(b, it) {
     const a = b.actor;
-    const w = WEAPONS[it.id];
+    const w = getWeaponStats(it.id, it.rarity);
     if (b.reloading > 0 || it.mag >= w.mag || a.inventory.ammo[w.ammo] <= 0) return;
+    b.weaponBurstLeft = 0;
     b.reloading = w.reload;
     b.burstLeft = 0;
     if (a.character) a.character.reload(w.reload);
@@ -1350,6 +1332,7 @@ function newBrain(actor, target, rng) {
     strafeUntil: 0,
     buildRolled: false,
     buildCooldown: 0,
+    buildSequence: null,
     // items
     healing: 0,
     lootId: null,

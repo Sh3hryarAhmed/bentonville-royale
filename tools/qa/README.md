@@ -71,3 +71,8 @@ node tools/qa/smoke.mjs --url http://localhost:5190 --eval "1+1" --script tools/
 
 Expect a rotating RGB triangle in the screenshots, `blankCanvas:false`, and one captured
 `[console.error] selftest-error`.
+
+
+## Game expansion integration checks
+
+With the app running, use `--timeout 120000 --script tools/qa/expansion.mjs` for creative/battle lifecycle, 100 combatants and settings screenshots. `expansion-details.mjs` tests actual rebinding controls, persistence, all six starting POIs, doorway traversal, small-screen settings, and a short downtown frame sample. `expansion-longrun.mjs` accelerates 120 seconds of real hard-bot simulation and verifies a host/guest snapshot roundtrip without creating a public PeerJS room. Scripts assert expected state; failures propagate to the harness. They do not replace real multi-device multiplayer testing. Expect the optional `/local-music/menu.mp3` HEAD probe to report 404 when no personal track is installed.

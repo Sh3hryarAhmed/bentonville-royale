@@ -12,6 +12,9 @@
 import * as THREE from 'three';
 import { PLAYER, CAMERA, WEAPONS, CONSUMABLES, PICKAXE, BUILD, MATERIALS, clamp, damp, TAU } from '../core/config.js';
 
+import { getWeaponStats } from './weaponStats.js';
+import { keyLabel } from '../ui/settings.js';
+
 const PIECE_KEYS = { KeyQ: 'wall', KeyC: 'floor', KeyV: 'ramp', KeyX: 'cone' };
 const FREEFALL_SPEED = 38;
 const DEPLOY_HEIGHT = 55;
@@ -125,6 +128,10 @@ export class Player {
   }
 
   reset() {
+    this.god = false;
+    this.invulnerable = false;
+    this.sprintToggled = false;
+    this.burstRemaining = 0;
     this.health = PLAYER.maxHealth;
     this.shield = 0;
     this.alive = true;
@@ -202,7 +209,8 @@ export class Player {
     const wz = -ch * mf + sh * ms;
 
     this.crouching = this.mode === 'ground' && (input.down('ControlLeft') || input.down('KeyZ'));
-    this.sprinting = this.mode === 'ground' && input.down('ShiftLeft') && mf > 0 && !this.ads && !this.crouching && this.useT <= 0;
+    if (g.settings.toggleSprint && input.hit('ShiftLeft')) this.sprintToggled = !this.sprintToggled;
+    this.sprinting = this.mode === 'ground' && (g.settings.toggleSprint ? this.sprintToggled : input.down('ShiftLeft')) && mf > 0 && !this.ads && !this.crouching && this.useT <= 0;
     this.ads = this.mode === 'ground' && input.buttons[2] && !this.buildPiece && !!this._gun();
 
     let speed = PLAYER.runSpeed;
@@ -318,7 +326,7 @@ export class Player {
       return;
     }
     const verb = rec.kind === 'item' ? 'Pick up' : 'Open';
-    g.hud.prompt('[E] ' + verb + ' ' + (rec.label || ''));
+    g.hud.prompt('[' + keyLabel(g.settings?.keybindings?.KeyE || 'KeyE') + '] ' + verb + ' ' + (rec.label || ''));
   }
 
   _ghost(g) {
@@ -339,7 +347,7 @@ export class Player {
     const it = this._gun();
     const want = input.clicked[0] || input.buttons[0];
     if (!want || !it || this.buildPiece || this.airborneDrop) return;
-    const w = WEAPONS[it.id];
+    const w = getWeaponStats(it.id, it.rarity);
     const pull = w.auto ? input.buttons[0] : input.clicked[0];
     if (!pull || this.cooldown > 0) return;
     if ((it.mag || 0) <= 0) {
@@ -469,6 +477,7 @@ export class Player {
     if (eqId !== this.lastEquipped) {
       if (this.lastEquipped !== null) g.sfx.play('weapon_switch', { volume: 0.5 });
       this.lastEquipped = eqId;
+      this.burstRemaining = 0;
       if (this.character) this.character.setEquipped(eqId, cur && WEAPONS[cur.id] ? WEAPONS[cur.id].twoHanded : true);
       if (this.reloadItem && this.reloadItem !== cur) this._cancelReload();
       if (this.useItem && this.useItem !== cur) this._cancelUse();
@@ -495,6 +504,7 @@ export class Player {
     }
 
     // ---- interact
+    this._autoPickupAmmo(g);
     this._interact(input, g);
 
     if (this.buildPiece) {
@@ -503,6 +513,7 @@ export class Player {
       if (this.local && g.structures) g.structures.setGhost(null);
       this.placement = null;
       if (cur && cur.type === 'weapon') {
+        if (this.burstRemaining > 0 && this.cooldown <= 0) this.fire(g, true);
         const w = WEAPONS[cur.id];
         const want = w.auto ? lmb : lmbClick || (lmb && !this.triggerHeld);
         if (want) this.fire(g);
@@ -515,6 +526,16 @@ export class Player {
     this.triggerHeld = lmb;
   }
 
+  _autoPickupAmmo(g) {
+    const enabled = this.local ? g.settings?.autoPickupAmmo !== false : this.autoPickupAmmo !== false;
+    if (!enabled || !g.loot?.nearbyAmmo) return;
+    for (const rec of g.loot.nearbyAmmo(this.pos)) {
+      if (!this.inventory.canTake(rec.item)) continue;
+      const item = g.loot.take(rec.id);
+      if (item) this.takeItem(item, g);
+    }
+  }
+
   _interact(input, g) {
     const loot = g.loot;
     let rec = null;
@@ -522,7 +543,7 @@ export class Player {
     if (rec) {
       const swap = rec.kind === 'item' && rec.item && this.inventory.wouldSwap && this.inventory.wouldSwap(rec.item);
       const verb = rec.kind === 'item' ? (swap ? 'Swap for' : 'Pick up') : 'Open';
-      g.hud.prompt('[E] ' + verb + ' ' + (rec.label || ''));
+      g.hud.prompt('[' + keyLabel(g.settings?.keybindings?.KeyE || 'KeyE') + '] ' + verb + ' ' + (rec.label || ''));
       if (input.hit('KeyE')) this.interactWith(rec, g);
     } else g.hud.prompt(null);
   }
@@ -556,12 +577,13 @@ export class Player {
   startReload(g) {
     const it = this._gun();
     if (!it || this.reloadT > 0) return false;
-    const w = WEAPONS[it.id];
+    const w = getWeaponStats(it.id, it.rarity);
     if (it.mag >= w.mag) return false;
     if ((this.inventory.ammo[w.ammo] || 0) <= 0) {
       g.hud.toast('No ' + w.ammo + ' ammo', 'warn');
       return false;
     }
+    this.burstRemaining = 0;
     this.reloadItem = it;
     this.reloadT = this.reloadTotal = w.reload;
     if (this.character) this.character.reload(w.reload);
@@ -574,7 +596,7 @@ export class Player {
     this.reloadItem = null;
     this.reloadT = 0;
     if (!it) return;
-    const w = WEAPONS[it.id];
+    const w = getWeaponStats(it.id, it.rarity);
     const got = this.inventory.takeAmmo(w.ammo, w.mag - it.mag);
     it.mag += got;
   }
@@ -582,7 +604,7 @@ export class Player {
   computeSpread() {
     const it = this._gun();
     if (!it) return 0;
-    const w = WEAPONS[it.id];
+    const w = getWeaponStats(it.id, it.rarity);
     let s = !this.ads && w.hipSpread ? w.hipSpread : w.spread;
     s += this.bloom;
     if (this.ads) s *= 0.55;
@@ -593,12 +615,12 @@ export class Player {
     return s;
   }
 
-  fire(g) {
+  fire(g, continuation = false) {
     const it = this._gun();
     if (!it || this.cooldown > 0) return false;
     if (this.reloadT > 0) return false;
     this._cancelUse();
-    const w = WEAPONS[it.id];
+    const w = getWeaponStats(it.id, it.rarity);
     if (it.mag <= 0) {
       if (!this.startReload(g)) {
         g.sfx.play('empty_click', { volume: 0.6 });
@@ -607,7 +629,9 @@ export class Player {
       return false;
     }
     it.mag--;
-    this.cooldown = 1 / w.rate;
+    if (!continuation) this.burstRemaining = (w.burstCount || 1) - 1;
+    else this.burstRemaining = Math.max(0, this.burstRemaining - 1);
+    this.cooldown = this.burstRemaining > 0 ? w.burstInterval : w.burstCount ? w.burstCount / w.rate - (w.burstCount - 1) * w.burstInterval : 1 / w.rate;
     const spread = this.computeSpread();
     this.bloom = Math.min(w.maxBloom || 0, this.bloom + (w.bloom || 0));
     if (this.character) this.character.fire();
@@ -697,14 +721,14 @@ export class Player {
     this.placeCooldown = 0.12;
     if (!pl || !pl.valid) return null;
     const mats = this.inventory.mats;
-    if ((mats[this.buildMat] || 0) < BUILD.cost) {
+    if (g.mode !== 'creative' && (mats[this.buildMat] || 0) < BUILD.cost) {
       g.sfx.play('build_denied', { volume: 0.6 });
       g.hud.toast('Not enough ' + this.buildMat, 'warn');
       this.placeCooldown = 0.4;
       return null;
     }
     const piece = st.place(pl, this.buildMat, this);
-    if (piece) this.inventory.spendMats(this.buildMat, BUILD.cost);
+    if (piece && g.mode !== 'creative') this.inventory.spendMats(this.buildMat, BUILD.cost);
     return piece;
   }
 

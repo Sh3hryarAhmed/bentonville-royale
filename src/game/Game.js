@@ -9,9 +9,10 @@
 // window.__game exposes { state, player, bots, storm, combat, loot, structures, debug } for QA.
 
 import * as THREE from 'three';
-import { CAMERA, PLAYER, QUALITY, MATCH, DROP_ZONES, BOT_NAMES, WEAPONS, STORM, makeRng, clamp, damp, TAU } from '../core/config.js';
+import { CAMERA, PLAYER, QUALITY, DROP_ZONES, BOT_NAMES, WEAPONS, STORM, makeRng, clamp, damp, TAU } from '../core/config.js';
 import { loadJSON, loadModels } from '../core/assets.js';
 import { Input } from '../core/input.js';
+import { FrameRate } from '../core/frameRate.js';
 import { World } from '../world/World.js';
 import { buildWorldMeshes } from '../world/WorldMeshes.js';
 import { Atmosphere } from '../render/Atmosphere.js';
@@ -30,6 +31,11 @@ import * as LootMod from './Loot.js';
 import * as InvMod from './Inventory.js';
 import * as StructMod from './Structures.js';
 import * as BotsMod from './Bots.js';
+
+import { matchRules, botNames } from './matchRules.js';
+import { sanitizeSettings, keyLabel } from '../ui/settings.js';
+import { augmentMapData } from '../world/pois.js';
+import { createPoiMeshes } from '../world/PoiMeshes.js';
 
 const DROP_SECONDS = 15;
 const DEATH_SCREEN_DELAY = 3.5;
@@ -90,7 +96,9 @@ export class Game {
     this.canvas = canvas;
     this.uiRoot = uiRoot;
     this.menus = menus;
-    this.settings = { ...settings };
+    this.settings = sanitizeSettings(settings);
+    this.frameRate = new FrameRate();
+    this.mode = 'battle';
     this.state = 'menu'; // 'menu' | 'loading' | 'drop' | 'play' | 'over'
     this.paused = false;
     this.loaded = false;
@@ -121,6 +129,7 @@ export class Game {
     this._applyPixelRatio();
 
     this.input = new Input(canvas);
+    this.input.setBindings(this.settings.keybindings);
     this.input.onLockChange = (locked) => this._onLockChange(locked);
     this._wasLocked = false;
     canvas.addEventListener('click', () => {
@@ -143,13 +152,15 @@ export class Game {
     if (this.loaded) return;
     const P = (v, label) => onProgress(clamp(v, 0, 1), label);
     P(0.01, 'Reading the map');
-    const [mapData, nature, props, vehicles, chars] = await Promise.all([
+    const [originalMap, nature, props, vehicles, chars, supplemental] = await Promise.all([
       loadJSON('/data/bentonville-osm.json'),
       loadJSON('/assets/nature/manifest.json'),
       loadJSON('/assets/props/manifest.json'),
       loadJSON('/assets/vehicles/manifest.json'),
       loadJSON('/assets/characters/manifest.json'),
+      loadJSON('/data/poi-expansion.json'),
     ]);
+    const mapData = augmentMapData(originalMap, supplemental);
     this.mapData = mapData;
     P(0.08, 'Loading models');
     const urls = {};
@@ -173,6 +184,7 @@ export class Game {
       onProgress: (v, label) => P(0.5 + v * 0.4, label || 'Building Bentonville'),
     });
 
+    this.poiView = createPoiMeshes({ scene: this.scene, world: this.world, mapData });
     P(0.92, 'Gearing up');
     this.fx = new Effects({ scene: this.scene, camera: this.camera, quality: this.settings.quality });
     this.hud = buildHud(this.uiRoot);
@@ -201,6 +213,7 @@ export class Game {
     }
     const weaponScenes = {};
     for (const n of WEAPON_MODELS) if (models[n]) weaponScenes[n] = models[n].scene;
+    for (const w of Object.values(WEAPONS)) if (weaponScenes[w.model]) weaponScenes[w.id] = weaponScenes[w.model];
     this.weaponScenes = weaponScenes;
     const Inventory = InvMod.Inventory;
     const playerChar = this.kits.player ? new Character(this.kits.player, { weapons: weaponScenes, canopyColor: 0xffc21f }) : null;
@@ -222,8 +235,10 @@ export class Game {
 
   // ---------------------------------------------------------------- match lifecycle
 
-  startMatch(seed = (Math.random() * 1e9) | 0) {
+  startMatch(seed = (Math.random() * 1e9) | 0, { mode = 'battle', poi = this.settings.spawnPoi } = {}) {
     if (!this.loaded) throw new Error('load() first');
+    this.rules = matchRules(this.role === 'solo' ? mode : 'battle', this.role === 'host' ? (this.roster?.length || 0) + 1 : 1);
+    this.mode = this.rules.mode;
     this.seed = seed;
     const rng = makeRng(seed);
     this.rng = rng;
@@ -244,17 +259,19 @@ export class Game {
     this.hud.clearTransient();
 
     // storm, centred toward a random drop zone
-    const zone = DROP_ZONES[Math.floor(rng() * DROP_ZONES.length)];
+    const zone = DROP_ZONES.find(z => z.key === poi) || DROP_ZONES[Math.floor(rng() * DROP_ZONES.length)];
     const lm = this.world.landmarks[zone.key] || { x: 0, z: 0 };
-    this.storm.reset(rng, { x: lm.x, z: lm.z });
+    this.storm.reset(rng, { x: lm.x, z: lm.z }, { enabled: this.rules.storm });
     this.dropZone = zone;
 
-    // loot inside the first circle (with margin)
-    if (this.loot) this.loot.spawnMatch(rng, { area: { x: this.storm.cx, z: this.storm.cz, r: STORM.startRadius * 1.15 } });
+    // Distribute loot across the full playable region, including Centerton.
+    if (this.loot) this.loot.spawnMatch(rng);
 
     // player
     const p = this.player;
     p.reset();
+    p.god = p.invulnerable = this.mode === 'creative';
+    if (this.mode === 'creative') p.inventory.reset({ mats: { wood: PLAYER.matCap, brick: PLAYER.matCap, metal: PLAYER.matCap } });
     this.combat.register(p);
     this.dropMarker = { x: lm.x, z: lm.z };
     p.pos.set(lm.x, PLAYER.dropHeight, lm.z);
@@ -268,13 +285,13 @@ export class Game {
     this._clearRemotes();
     if (this.role === 'host') this._spawnRemotes(lm);
     this.bots.clear();
-    const botCount = this.role === 'client' ? 0 : Math.max(0, MATCH.bots - this.remotes.length);
-    const names = shuffle(BOT_NAMES.slice(), rng).slice(0, botCount);
+    const botCount = this.role === 'client' || this.mode === 'creative' ? 0 : 99 - this.remotes.length;
+    const names = botNames(botCount, shuffle(BOT_NAMES.slice(), rng));
     const dropPoints = [];
     for (let i = 0; i < botCount; i++) {
       const z = DROP_ZONES[Math.floor(rng() * DROP_ZONES.length)];
       const l = this.world.landmarks[z.key] || lm;
-      const pt = this.world.randomOpenPoint(rng, l.x * 0.5 + this.storm.cx * 0.5, l.z * 0.5 + this.storm.cz * 0.5, STORM.startRadius * 0.7);
+      const pt = this.world.randomOpenPoint(rng, l.x, l.z, Math.max(80, Math.min(250, l.r || 120)));
       dropPoints.push({ x: pt.x, z: pt.z });
     }
     try {
@@ -284,12 +301,31 @@ export class Game {
     }
     this.totalActors = 1 + this.remotes.length + this.bots.list.length;
 
+    if (this.mode === 'creative') {
+      const safe = this.world.randomOpenPoint(rng, lm.x, lm.z, 45);
+      p.pos.set(safe.x, this.world.groundHeight(safe.x, safe.z, 0), safe.z);
+      p.mode = 'ground';
+      p.grounded = true;
+      if (p.character) p.character.root.visible = true;
+      this.state = 'play';
+      this.dropLeft = 0;
+      this.fullMapOpen = false;
+      this.hud.setVisible(true);
+      this.hud.showFullMap(false);
+      this._setFullMapInteractive(false);
+      this.menus.hideAll();
+      this.menus.showDropBanner(false);
+      this.hud.announce('FREE BUILD', 'Just you · unlimited materials · no storm', 5000);
+      sfx.stopMusic();
+      this.input.lock();
+      return;
+    }
     this.state = 'drop';
     this.dropLeft = DROP_SECONDS;
     this.hud.setVisible(true);
     this.hud.showFullMap(true);
     this._setFullMapInteractive(true);
-    this.hud.announce('PICK YOUR DROP', 'Click the map, then press SPACE to jump', 4000);
+    this.hud.announce('PICK YOUR DROP', 'Click the map, then press ' + keyLabel(this.settings.keybindings.Space) + ' to jump', 4000);
     this.menus.hideAll();
     this.menus.showDropBanner(true, this.dropLeft, zone.label);
     sfx.stopMusic();
@@ -306,7 +342,7 @@ export class Game {
     this.hud.showFullMap(false);
     this._setFullMapInteractive(false);
     this.menus.showDropBanner(false);
-    this.hud.announce('DROP!', 'SPACE opens your glider early', 2200);
+    this.hud.announce('DROP!', keyLabel(this.settings.keybindings.Space) + ' opens your glider early', 2200);
     sfx.play('zone_enter', { volume: 0.6 });
     sfx.startLoop('glide_wind');
     this.input.lock();
@@ -425,6 +461,10 @@ export class Game {
     let dt = (now - this._last) / 1000;
     this._last = now;
     if (!(dt > 0)) dt = 0;
+    if (this.settings.showFPS && this.fpsLabel) {
+      const fps = this.frameRate.update(dt);
+      if (fps !== null) this.fpsLabel.textContent = fps + ' FPS';
+    }
     dt = Math.min(dt, 1 / 20);
     try {
       this.frame(dt);
@@ -469,7 +509,7 @@ export class Game {
       p.heading += dt * 0.05;
     } else {
       this.matchTime += dt;
-      if (this.role !== 'client') this.storm.update(dt);
+      if (this.role !== 'client' && this.rules.storm) this.storm.update(dt);
       if (this.role === 'host' && this.dropLeft > 0) {
         this.dropLeft -= dt;
         if (this.dropLeft <= 0) this._forceRemoteDrops();
@@ -484,14 +524,14 @@ export class Game {
       } else {
         p.update(dt, NO_INPUT, this);
       }
-      if (this.role !== 'client') this._stormDamage(dt);
+      if (this.role !== 'client' && this.rules.storm) this._stormDamage(dt);
       if (this.role === 'host') this._updateRemotes(dt);
     }
 
     for (const pup of this.puppets.values()) pup.update(dt);
 
     try {
-      if (this.role !== 'client') this.bots.update(dt, { player: p, storm: this.storm, time: this.time });
+      if (this.role !== 'client') this.bots.update(dt, { player: p, storm: this.storm.active ? this.storm : null, time: this.time });
     } catch (err) {
       this._error('bots.update', err);
     }
@@ -499,7 +539,7 @@ export class Game {
     if (this.loot) this.loot.update(dt, this.camera.position);
 
     // match end
-    if (this.state === 'play') {
+    if (this.state === 'play' && this.mode !== 'creative') {
       const alive = this.combat.aliveCount;
       if (!p.alive) {
         this._endTimer -= dt;
@@ -554,7 +594,7 @@ export class Game {
         _v.set(p.pos.x, p.pos.y + 1, p.pos.z);
         this._specYaw = (this._specYaw || p.heading) + dt * 0.2;
         placeOrbitCamera(cam, this.world, _v, this._specYaw, -0.5, 8, 0);
-      } else p.updateCamera(cam, dt, this.world, CAMERA.fov);
+      } else p.updateCamera(cam, dt, this.world, this.settings.fov);
     }
 
     // world culling a few times a second
@@ -562,13 +602,14 @@ export class Game {
     if (this._cullT <= 0 && this.view) {
       this._cullT = 0.25;
       this.view.update(cam.position, QUALITY[this.settings.quality] || QUALITY.medium);
+      this.poiView?.update(cam.position, (QUALITY[this.settings.quality] || QUALITY.medium).buildingDist);
     }
 
     const s = this.storm;
     const focus = inMatch ? p.pos : cam.position;
-    const stormOn = inMatch && this.state !== 'drop';
+    const stormOn = inMatch && this.state !== 'drop' && s.active && this.mode !== 'creative';
     const intensity = stormOn ? s.intensityAt(focus.x, focus.z) : 0;
-    this.atmosphere.setStorm(inMatch ? s : null);
+    this.atmosphere.setStorm(stormOn ? s : null);
     this.atmosphere.update(dt, { focus, stormIntensity01: intensity });
     this.fx.update(dt);
 
@@ -578,7 +619,7 @@ export class Game {
     if (stormOn && this.state === 'play') {
       sfx.startLoop('storm_wind');
       sfx.setLoopGain('storm_wind', intensity);
-    }
+    } else sfx.stopLoop('storm_wind');
 
     if (inMatch) this._updateHud(dt);
     this.post.render(this.scene, cam, dt);
@@ -600,7 +641,7 @@ export class Game {
     hud.setCounts({ alive: this.role === 'client' ? this._netAlive || this.combat.aliveCount : this.combat.aliveCount, eliminations: p.kills });
     hud.setCompass(((p.heading * 180) / Math.PI + 360) % 360);
     const s = this.storm;
-    if (this.state !== 'drop') hud.setStorm(s.hudState(p.pos.x, p.pos.z));
+    hud.setStorm(this.state !== 'drop' && this.mode !== 'creative' ? s.hudState(p.pos.x, p.pos.z) : null);
 
     // location: nearest landmark we are inside
     this._locT = (this._locT || 0) - dt;
@@ -633,7 +674,7 @@ export class Game {
     const blips = this.loot ? this.loot.blips() : [];
     this.minimap.update({
       player: { x: p.pos.x, z: p.pos.z, heading: p.heading },
-      storm: this.state === 'drop' ? { cx: s.cx, cz: s.cz, r: s.r, nextCx: s.nextCx, nextCz: s.nextCz, nextR: s.nextR } : s,
+      storm: s.active && this.mode !== 'creative' && this.state !== 'drop' ? s : null,
       fullOpen,
       marker: this.state === 'drop' ? this.dropMarker : null,
       blips,
@@ -653,7 +694,17 @@ export class Game {
   }
 
   applySettings(settings) {
-    this.settings = { ...this.settings, ...settings };
+    this.settings = sanitizeSettings({ ...this.settings, ...settings });
+    this.input?.setBindings(this.settings.keybindings);
+    this.hud?.setBindings(this.settings.keybindings);
+    sfx.setMusicVolume(this.settings.musicVolume);
+    if (!this.fpsLabel) {
+      this.fpsLabel = document.createElement('output');
+      this.fpsLabel.style.cssText = 'position:fixed;right:12px;top:12px;color:white;background:#15103a;padding:6px 10px;z-index:40;font:14px monospace;pointer-events:none';
+      this.fpsLabel.setAttribute('aria-label', 'Frame rate');
+      this.uiRoot.appendChild(this.fpsLabel);
+    }
+    this.fpsLabel.hidden = !this.settings.showFPS;
     sfx.setVolume(this.settings.volume);
     this._applyPixelRatio();
     if (this.atmosphere && this.atmosphere.quality !== this.settings.quality) this.atmosphere.setQuality(this.settings.quality);
@@ -665,7 +716,7 @@ export class Game {
 
   _applyPixelRatio() {
     const q = QUALITY[this.settings.quality] || QUALITY.medium;
-    const pr = Math.min(window.devicePixelRatio || 1, q.pixelRatio) * (q.renderScale || 1);
+    const pr = Math.min(window.devicePixelRatio || 1, q.pixelRatio) * (q.renderScale || 1) * (this.settings.renderScale || 1);
     this.renderer.setPixelRatio(pr);
     if (this.post) {
       this.post.configure({ outline: q.outline, bloom: q.bloom, msaa: q.msaa });
@@ -794,6 +845,7 @@ export class Game {
     const r = this.remotes.find((x) => x.id === id);
     if (!r || !pkt) return;
     r.input.apply(pkt);
+    r.player.autoPickupAmmo = pkt.autoPickupAmmo !== false;
     r.player.netPose = {
       x: +pkt.x || 0,
       y: +pkt.y || 0,
@@ -843,7 +895,7 @@ export class Game {
       t: 'snap',
       players,
       bots,
-      storm: [Math.round(s.cx * 10), Math.round(s.cz * 10), Math.round(s.r * 10), Math.round(s.nextCx * 10), Math.round(s.nextCz * 10), Math.round(s.nextR * 10), s.phase, s.mode, Math.round(s.secondsLeft * 10) / 10, s.dps],
+      storm: [Math.round(s.cx * 10), Math.round(s.cz * 10), Math.round(s.r * 10), Math.round(s.nextCx * 10), Math.round(s.nextCz * 10), Math.round(s.nextR * 10), s.phase, s.mode, Math.round(s.secondsLeft * 10) / 10, s.dps, s.active ? 1 : 0],
       alive: this.combat.aliveCount,
       total: this.totalActors,
       dropLeft: this.dropLeft || 0,
@@ -923,6 +975,7 @@ export class Game {
       this.storm.mode = st[7];
       this.storm.secondsLeft = st[8];
       this.storm.dps = st[9];
+      this.storm.active = st[10] === 1;
     }
     this._netAlive = msg.alive | 0;
     if (msg.total) this.totalActors = msg.total;

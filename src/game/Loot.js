@@ -32,7 +32,7 @@ import {
 export const LOOT = {
   floorRarity: [40, 30, 18, 9, 3], // weights for common..legendary
   chestRarity: [10, 32, 33, 18, 7],
-  weaponWeights: { rifle: 26, smg: 22, shotgun: 24, pistol: 18, sniper: 10 },
+  weaponWeights: { rifle: 24, smg: 18, shotgun: 18, tacticalShotgun: 14, burstRifle: 12, pistol: 7, revolver: 5, sniper: 8 },
   minRarity: { sniper: 'rare' },
   floorMix: { weapon: 0.45, consumable: 0.25, ammo: 0.2, material: 0.1 },
   matPickup: 30,
@@ -53,7 +53,7 @@ export const LOOT = {
 
 const WEAPON_KEYS = Object.keys(WEAPONS);
 const AMMO_KINDS = Object.keys(AMMO);
-const CAP = { chest: MATCH.chests + 16, ammo: MATCH.ammoBoxes + 16, weapon: 220, consumable: 220, crate: 420 };
+const CAP = { chest: MATCH.chests + 16, ammo: MATCH.ammoBoxes + 16, weapon: 512, consumable: 512, crate: 1024 };
 
 const _m = new THREE.Matrix4();
 const _l = new THREE.Matrix4();
@@ -121,6 +121,9 @@ export function rollWeapon(rng, rarityTable = LOOT.floorRarity) {
   let rarity = rollRarity(rng, rarityTable);
   const min = LOOT.minRarity[id];
   if (min && RARITIES.indexOf(rarity) < RARITIES.indexOf(min)) rarity = min;
+  if (WEAPONS[id].rarities && !WEAPONS[id].rarities.includes(rarity)) {
+    rarity = WEAPONS[id].rarities.reduce((best, value) => Math.abs(RARITIES.indexOf(value)-RARITIES.indexOf(rarity)) < Math.abs(RARITIES.indexOf(best)-RARITIES.indexOf(rarity)) ? value : best);
+  }
   return { type: 'weapon', id, rarity, mag: WEAPONS[id].mag };
 }
 export function ammoFor(weaponId) {
@@ -265,7 +268,7 @@ export class Loot {
       crate: new Batch(g, prepFlat(m.crate, () => boxFlat(0.5, 0.5, 0.5, 0xffffff)), CAP.crate, { colored: true, name: 'crate' }),
     };
     for (const id of WEAPON_KEYS) {
-      this.batches['w_' + id] = new Batch(g, prepFlat(m[id], () => boxFlat(0.12, 0.2, 0.7, 0x55606a)), CAP.weapon, { name: id });
+      this.batches['w_' + id] = new Batch(g, prepFlat(m[id] || m[WEAPONS[id].model], () => boxFlat(0.12, 0.2, 0.7, 0x55606a)), CAP.weapon, { name: id });
     }
   }
 
@@ -372,7 +375,7 @@ export class Loot {
         per += Math.hypot(q[0] - p[i][0], q[1] - p[i][1]);
       }
       if (per < 12) continue; // sheds and slivers
-      list.push({ p, flat, n: p.length, cx: cx / p.length, cz: cz / p.length, per });
+      list.push({ p, flat, n: p.length, height: b.h, cx: cx / p.length, cz: cz / p.length, per });
     }
     this._buildings = list;
     return list;
@@ -454,28 +457,61 @@ export class Loot {
     return null;
   }
 
+  /** Sample a ground-floor point inside a building, never in a wall. */
+  _inside(rng, b, clearance, area) {
+    if (!(b.height >= 3)) return null;
+    const xs = b.p.map(p => p[0]), zs = b.p.map(p => p[1]);
+    const minX = Math.min(...xs), maxX = Math.max(...xs);
+    const minZ = Math.min(...zs), maxZ = Math.max(...zs);
+    for (let i = 0; i < 12; i++) {
+      const x = minX + rng() * (maxX - minX), z = minZ + rng() * (maxZ - minZ);
+      if (pointInPoly(b.flat, b.n, x, z) && this._okSpot(x,z,clearance,area)) return {x,z,yaw:rng()*TAU};
+    }
+    return null;
+  }
+
   _spot(rng, kind, ctx) {
     const { zones, cands, area } = ctx;
-    const bias = LOOT.zoneBias[kind === 'item' ? 'floor' : kind];
     const spacing = LOOT.spacing[kind];
-    const container = kind !== 'item';
-    for (let attempt = 0; attempt < 30; attempt++) {
-      const useZone = zones.length && rng() < bias;
-      const zone = useZone ? zones[Math.floor(rng() * zones.length)] : null;
-      const list = zone ? zone.buildings : cands;
-      let s = null;
-      if (list.length && (container || rng() < 0.6)) {
-        const b = list[Math.floor(rng() * list.length)];
-        s = container ? this._beside(rng, b, 0.9, 1.4, 0.75, area) : this._beside(rng, b, 1.2, 3.5, 0.5, area);
+    const index = ctx.indices[kind]++;
+    const bounds = this.world.bounds;
+    const columns = 10, rows = 10;
+    // A coprime stride visits every sector before repeating; POIs get an
+    // additional rotating allocation, independent of building density.
+    const sector = (index * 37) % (columns * rows);
+    const zone = zones.length && index % 3 === 0 ? zones[Math.floor(index / 3) % zones.length] : null;
+    for (let attempt = 0; attempt < 65; attempt++) {
+      let s;
+      if (zone && attempt < 28) {
+        const list = zone.buildings;
+        if (list.length) {
+          const b = list[Math.floor(rng()*list.length)];
+          s = this._inside(rng,b,0.8,area) || this._beside(rng,b,1,4,0.8,area);
+        }
+        if (!s) {
+          const angle=rng()*TAU, d=Math.sqrt(rng())*zone.r;
+          s={x:zone.x+Math.cos(angle)*d,z:zone.z+Math.sin(angle)*d,yaw:rng()*TAU};
+        }
       } else {
-        const b = !zone && list.length ? list[Math.floor(rng() * list.length)] : null;
-        const cx = zone ? zone.x : b ? b.cx : area ? area.x : 0;
-        const cz = zone ? zone.z : b ? b.cz : area ? area.z : 0;
-        const o = this.world.randomOpenPoint(rng, cx, cz, zone ? zone.r : b ? 30 : area ? area.r : 300, 0.6);
-        if (this._okSpot(o.x, o.z, 0.5, area)) s = { x: o.x, z: o.z, yaw: rng() * TAU };
+        const cell = attempt < 40 ? sector : Math.floor(rng()*100);
+        const angle = area ? rng()*TAU : 0;
+        const radius = area ? Math.sqrt(rng())*area.r : 0;
+        const x = area ? area.x+Math.cos(angle)*radius : bounds.minX + ((cell % columns)+rng())/columns*(bounds.maxX-bounds.minX);
+        const z = area ? area.z+Math.sin(angle)*radius : bounds.minZ + (Math.floor(cell/columns)+rng())/rows*(bounds.maxZ-bounds.minZ);
+        s={x,z,yaw:rng()*TAU};
+        // Nearby interiors are preferred, without biasing every spawn toward
+        // the dense downtown building inventory.
+        if (attempt < 10 && cands.length) {
+          let nearest=null, distance=180*180;
+          for (const b of cands) {
+            const d=(b.cx-x)**2+(b.cz-z)**2;
+            if(d<distance){nearest=b;distance=d;}
+          }
+          if(nearest) s=this._inside(rng,nearest,0.8,area) || s;
+        }
       }
-      if (!s || !this._spaced(s.x, s.z, spacing)) continue;
-      this._mark(s.x, s.z, spacing);
+      if (!s || !this._okSpot(s.x,s.z,0.8,area) || !this._spaced(s.x,s.z,spacing)) continue;
+      this._mark(s.x,s.z,spacing);
       return s;
     }
     return null;
@@ -493,7 +529,7 @@ export class Loot {
     const area = opts.area && opts.area.r > 0 ? opts.area : null;
     const all = this._index();
     const cands = area ? all.filter((b) => (b.cx - area.x) ** 2 + (b.cz - area.z) ** 2 < area.r * area.r) : all;
-    const ctx = { zones: this._zones(area), cands, area };
+    const ctx = { zones: this._zones(area), cands, area, indices: {chest:0,ammoBox:0,item:0} };
     const w = this.world;
     const gy = (x, z) => w.groundHeight(x, z, 0.3);
 
@@ -629,6 +665,10 @@ export class Loot {
     return r.kind === 'item' || !r.opened;
   }
 
+  _reachable(record, pos) {
+    return !this.world.clearLine || this.world.clearLine(pos.x,pos.y+0.5,pos.z,record.x,record.y+0.3,record.z);
+  }
+
   nearest(pos, maxDist = LOOT.pickupRange) {
     let best = null;
     let bd = maxDist * maxDist;
@@ -636,12 +676,22 @@ export class Loot {
       if (!this._interactable(r)) continue;
       if (Math.abs(r.y - pos.y) > LOOT.verticalReach) continue;
       const d = (r.x - pos.x) ** 2 + (r.z - pos.z) ** 2;
-      if (d <= bd) {
+      if (d <= bd && this._reachable(r, pos)) {
         bd = d;
         best = r;
       }
     }
     return best ? best.info : null;
+  }
+
+  /** Same-floor ammo only, with a wall/ceiling visibility check. */
+  nearbyAmmo(pos, radius = LOOT.pickupRange) {
+    if (!pos || !Number.isFinite(radius) || radius <= 0) return [];
+    return this.records.filter(r => r.kind === 'item' && r.item?.type === 'ammo'
+      && this._interactable(r) && Math.abs(r.y-pos.y) <= LOOT.verticalReach
+      && (r.x-pos.x)**2+(r.z-pos.z)**2 <= radius*radius
+      && this._reachable(r, pos))
+      .map(r => r.info);
   }
 
   /** Every interactable record within `radius` (horizontal), nearest first. */

@@ -8,7 +8,7 @@
 import * as THREE from 'three';
 import { makeRng } from '../core/config.js';
 import { flattenModel } from '../core/assets.js';
-import { pointInPoly } from './World.js';
+import { pointInPoly, buildingWallPanels } from './World.js';
 
 const CHUNK = 256;
 const tick = () => new Promise((r) => setTimeout(r, 0));
@@ -208,7 +208,7 @@ function noiseTexture(size, base, spread) {
 // ------------------------------------------------------------------ buildings
 
 function buildingMaterial() {
-  const mat = new THREE.MeshLambertMaterial({ vertexColors: true });
+  const mat = new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide });
   mat.onBeforeCompile = (shader) => {
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', '#include <common>\nattribute vec4 aWall;\nattribute float aH;\nvarying vec4 vWall;\nvarying float vH;')
@@ -296,23 +296,20 @@ function addBuilding(chunk, b, tint) {
   const wall = chunk.wall;
   const bh = chunk.bh;
 
-  for (let i = 0; i < n; i++) {
-    const a = pts[i];
-    const c = pts[(i + 1) % n];
-    const ex = c[0] - a[0];
-    const ez = c[1] - a[1];
+  for (const panel of buildingWallPanels(pts, h)) {
+    const a = panel.a, c = panel.b;
+    const ex = c[0] - a[0], ez = c[1] - a[1];
     const len = Math.hypot(ex, ez);
-    if (len < 0.05) continue;
-    const nx = (-ez / len) * sign;
-    const nz = (ex / len) * sign;
-    const i0 = buf.v(a[0], 0, a[1], nx, 0, nz, wr, wg, wb);
-    buf.v(c[0], 0, c[1], nx, 0, nz, wr, wg, wb);
-    buf.v(c[0], h, c[1], nx, 0, nz, wr, wg, wb);
-    buf.v(a[0], h, a[1], nx, 0, nz, wr, wg, wb);
-    wall.push(-len / 2, 0, style, len, len / 2, 0, style, len, len / 2, h, style, len, -len / 2, h, style, len);
+    const nx = (-ez / len) * sign, nz = (ex / len) * sign;
+    const lo = panel.y0, hi = panel.y1;
+    const i0 = buf.v(a[0], lo, a[1], nx, 0, nz, wr, wg, wb);
+    buf.v(c[0], lo, c[1], nx, 0, nz, wr, wg, wb);
+    buf.v(c[0], hi, c[1], nx, 0, nz, wr, wg, wb);
+    buf.v(a[0], hi, a[1], nx, 0, nz, wr, wg, wb);
+    wall.push(-len/2,lo,style,len,len/2,lo,style,len,len/2,hi,style,len,-len/2,hi,style,len);
     bh.push(h, h, h, h);
-    if (sign > 0) buf.idx.push(i0, i0 + 1, i0 + 2, i0, i0 + 2, i0 + 3);
-    else buf.idx.push(i0, i0 + 2, i0 + 1, i0, i0 + 3, i0 + 2);
+    if (sign > 0) buf.idx.push(i0,i0+1,i0+2,i0,i0+2,i0+3);
+    else buf.idx.push(i0,i0+2,i0+1,i0,i0+3,i0+2);
   }
 
   let tris;
@@ -337,6 +334,16 @@ function addBuilding(chunk, b, tint) {
     if (up > 0) buf.idx.push(base + t[0], base + t[1], base + t[2]);
     else buf.idx.push(base + t[0], base + t[2], base + t[1]);
   }
+  const floorBase = buf.n;
+  _c.setHex(b.poiKey === 'crystal_bridges' ? 0xbeb6a4 : 0xc4bba7);
+  for (const p of pts) {buf.v(p[0],0.025,p[1],0,1,0,_c.r,_c.g,_c.b);wall.push(0,0,-1,0);bh.push(h);}
+  for (const t of tris) {
+    const a=pts[t[0]],c=pts[t[1]],d=pts[t[2]];
+    const up=(c[1]-a[1])*(d[0]-a[0])-(c[0]-a[0])*(d[1]-a[1]);
+    if(up>0)buf.idx.push(floorBase+t[0],floorBase+t[1],floorBase+t[2]);
+    else buf.idx.push(floorBase+t[0],floorBase+t[2],floorBase+t[1]);
+  }
+
 }
 
 // ------------------------------------------------------------- instanced sets
@@ -517,8 +524,9 @@ export async function buildWorldMeshes({ world, scene, models, manifests, onProg
     const key = Math.floor(cx / bd.p.length / CHUNK) + ',' + Math.floor(cz / bd.p.length / CHUNK);
     let chunk = chunks.get(key);
     if (!chunk) chunks.set(key, (chunk = { buf: new Buf(), wall: [], bh: [] }));
-    addBuilding(chunk, bd, tints.get(bd.id));
-    world.addPoly(bd.p, bd.h, 'building', bd.mat, bd);
+    const tint = bd.poiKey === 'crystal_bridges' ? {wall:0xd0c7b1,roof:0x987958} : tints.get(bd.id);
+    addBuilding(chunk, bd, tint);
+    world.addBuilding(bd);
     if (++count % 600 === 0) {
       progress(0.15 + 0.3 * (count / data.buildings.length), 'Raising buildings');
       await tick();
